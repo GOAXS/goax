@@ -1,0 +1,647 @@
+from dotenv import load_dotenv
+load_dotenv("/home/appdev/claudebuild/backend/.env")
+from dotenv import load_dotenv
+load_dotenv("/home/appdev/claudebuild/backend/.env")
+
+from fastapi import APIRouter, HTTPException, Request
+from openai import OpenAI
+from anthropic import Anthropic
+import sys
+sys.path.append('/home/appdev/claudebuild/backend')
+from middleware.auth import get_current_user, get_user_workspace
+import os
+import json
+import httpx
+import sqlite3
+
+sys.path.append('/home/appdev/claudebuild/backend/services')
+from conversation_parser import conversation_parser
+from goax_assistant import GOAXAssistant
+
+router = APIRouter()
+
+openai_client = None
+try:
+    api_key = os.getenv("OPENAI_API_KEY")
+    if api_key and not api_key.startswith("sk-placeholder"):
+        openai_client = OpenAI(api_key=api_key)
+except:
+    pass
+
+anthropic = Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
+goax = GOAXAssistant()
+
+# Planning tools
+PLANNING_TOOLS = [
+    {
+        "name": "update_card_status",
+        "description": "Update planning card status and progress when user reports completion or progress",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "card_title": {"type": "string", "description": "Card title (e.g., 'AI Agents')"},
+                "status": {"type": "string", "enum": ["planned", "in-progress", "done", "blocked"]},
+                "progress": {"type": "integer", "description": "Progress 0-100"}
+            },
+            "required": ["card_title", "status", "progress"]
+        }
+    },
+    {
+        "name": "log_conversation",
+        "description": "Log this conversation to a specific planning card when discussing a feature",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "card_title": {"type": "string", "description": "Card title to log conversation to"},
+                "message": {"type": "string", "description": "Summary of what was discussed"}
+            },
+            "required": ["card_title", "message"]
+        }
+    }
+]
+
+# File operation tools
+FILE_TOOLS = [
+    {
+        "name": "read_file",
+        "description": "Read the contents of a file from the project",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "File path (e.g., '/home/appdev/test.py')"}
+            },
+            "required": ["path"]
+        }
+    },
+    {
+        "name": "create_file_and_commit",
+        "description": "Create/edit a file and automatically commit it to git. Use for backend/system files.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "FULL relative path from project root. Examples: 'backend/services/auth.py', 'frontend/src/components/Login.jsx'"
+                },
+                "content": {"type": "string", "description": "Complete file content"},
+                "commit_message": {
+                    "type": "string",
+                    "description": "Git commit message (e.g., 'Created user authentication system')"
+                }
+            },
+            "required": ["path", "content", "commit_message"]
+        }
+    },
+    {
+        "name": "list_directory",
+        "description": "List all files in a directory",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Directory path to list"}
+            },
+            "required": ["path"]
+        }
+    }
+]
+
+# TESTING TOOL - NEW!
+TESTING_TOOLS = [
+    {
+        "name": "test_and_deploy",
+        "description": """TEST and DEPLOY web code (HTML/CSS/JS). ALWAYS use this for user-facing websites/apps.
+        
+Tests performed:
+- JavaScript syntax validation
+- Security scan (API keys, passwords)
+- Missing file detection
+- CSS validation
+- Health check (server starts)
+- Mobile responsive check
+- Performance score
+
+If tests PASS: Code is deployed automatically.
+If tests FAIL: Returns specific errors to fix. Call again with fixed code.""",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "project_name": {
+                    "type": "string", 
+                    "description": "Descriptive name (e.g., 'User Portfolio Website')"
+                },
+                "files": {
+                    "type": "object",
+                    "description": "Files to test/deploy. Example: {'index.html': '<!DOCTYPE html>...', 'style.css': 'body {...}'}"
+                },
+                "session_id": {
+                    "type": "string",
+                    "description": "REQUIRED when retrying. Use session_id from failed test response."
+                }
+            },
+            "required": ["project_name", "files"]
+        }
+    },
+    {
+        "name": "save_to_staging",
+        "description": """Save website code to STAGING for preview before deployment.
+Use this FIRST when creating websites. User can preview in Visual Editor before you run tests.
+After saving, tell user to check Visual Editor, then ask if they want you to test and deploy.""",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "project_name": {
+                    "type": "string",
+                    "description": "Descriptive name (e.g., 'User Portfolio Website')"
+                },
+                "files": {
+                    "type": "object",
+                    "description": "Files to stage. Example: {'index.html': '<!DOCTYPE html>...', 'style.css': 'body {...}'}"
+                }
+            },
+            "required": ["project_name", "files"]
+        }
+    }
+]
+
+
+# Git tools
+GIT_TOOLS = [
+    {
+        "name": "git_commit",
+        "description": "Commit current changes to git with a message",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string",
+                    "description": "Commit message describing what changed (e.g., 'Created user authentication system')"
+                }
+            },
+            "required": ["message"]
+        }
+    },
+    {
+        "name": "git_status",
+        "description": "Get current git status - uncommitted changes",
+        "input_schema": {
+            "type": "object",
+            "properties": {}
+        }
+    }
+]
+
+ALL_TOOLS = PLANNING_TOOLS + FILE_TOOLS + TESTING_TOOLS + GIT_TOOLS
+
+async def execute_tool(tool_name: str, tool_args: dict, user_id: int = 1) -> str:
+    """Execute a tool and return the result"""
+    try:
+        if tool_name == "read_file":
+            path = tool_args.get("path", "")
+            if os.path.exists(path):
+                with open(path, 'r') as f:
+                    content = f.read()
+                return f"File contents of {path}:\n```\n{content[:3000]}\n```"
+            return f"File not found: {path}"
+            
+        elif tool_name == "create_file_and_commit":
+            path = tool_args.get("path", "")
+            content = tool_args.get("content", "")
+            commit_msg = tool_args.get("commit_message", "Auto-commit")
+            
+            full_path = f"/home/appdev/claudebuild/{path}"
+            os.makedirs(os.path.dirname(full_path), exist_ok=True)
+            
+            with open(full_path, 'w') as f:
+                f.write(content)
+            
+            os.system(f'cd /home/appdev/claudebuild && git add "{path}" && git commit -m "{commit_msg}" 2>/dev/null')
+            
+            return f"✅ Created and committed: {path}"
+            
+        elif tool_name == "list_directory":
+            path = tool_args.get("path", "/home/appdev/claudebuild")
+            if os.path.exists(path):
+                files = os.listdir(path)
+                return f"Files in {path}:\n" + "\n".join(files[:50])
+            return f"Directory not found: {path}"
+
+        elif tool_name == "save_to_staging":
+            # Save to staging for preview before deployment
+            project_name = tool_args.get("project_name", "Untitled")
+            files = tool_args.get("files", {})
+            print(f"DEBUG save_to_staging: project={project_name}, files_keys={list(files.keys())}, args={tool_args}")
+            
+            staging_dir = f"/home/appdev/workspaces/user_{user_id}/staging"
+            os.makedirs(staging_dir, exist_ok=True)
+            
+            # Clear old staging files
+            import glob
+            for f in glob.glob(os.path.join(staging_dir, "*")):
+                if os.path.isfile(f) and not f.endswith(".metadata.json"):
+                    os.remove(f)
+            
+            # Save new files
+            for filename, file_content in files.items():
+                filepath_out = os.path.join(staging_dir, filename)
+                with open(filepath_out, 'w') as f:
+                    f.write(file_content)
+            
+            # Save metadata
+            import time as time_module
+            metadata = {
+                "project_name": project_name,
+                "created_at": time_module.time(),
+                "files": list(files.keys()),
+                "user_id": user_id
+            }
+            with open(os.path.join(staging_dir, ".metadata.json"), 'w') as f:
+                json.dump(metadata, f)
+            
+            file_list = ", ".join(files.keys())
+            return f"""STAGED_FOR_PREVIEW|{project_name}|{file_list}"""
+
+            
+        elif tool_name == "test_and_deploy":
+            # Call the Testing Center!
+            project_name = tool_args.get("project_name", "Untitled")
+            files = tool_args.get("files", {})
+            session_id = tool_args.get("session_id")
+            
+            async with httpx.AsyncClient(timeout=180) as client:
+                payload = {
+                    "user_id": user_id,
+                    "project_name": project_name,
+                    "files": files
+                }
+                
+                if session_id:
+                    # Retry with existing session
+                    payload["session_id"] = session_id
+                    response = await client.post(
+                        "http://localhost:8000/api/smart-test/retry",
+                        params={"session_id": session_id, "user_id": user_id},
+                        json={"files": files, "fix_details": "Auto-fix by AI"}
+                    )
+                else:
+                    # New test
+                    response = await client.post(
+                        "http://localhost:8000/api/smart-test/deploy-with-learning",
+                        json=payload
+                    )
+                
+                result = response.json()
+                
+                if result.get("success"):
+                    metrics = result.get("metrics", {})
+                    return f"""✅ ALL TESTS PASSED - DEPLOYED!
+
+Project: {project_name}
+Session: {result.get('session_id')}
+Attempts: {result.get('attempts', 1)}
+Duration: {result.get('duration_seconds', 0):.1f}s
+
+Performance Score: {metrics.get('performance_score', 'N/A')}/100
+Mobile Responsive: {'✓' if metrics.get('mobile_responsive') else '✗'}
+Load Time: {metrics.get('load_time_ms', 'N/A')}ms
+
+The website is now live!"""
+                else:
+                    errors = result.get("errors", [])
+                    error_list = "\n".join(f"  • {e}" for e in errors)
+                    return f"""❌ TESTS FAILED - FIX REQUIRED
+
+Session: {result.get('session_id')}
+Attempt: {result.get('attempt_number', 1)}
+
+ERRORS:
+{error_list}
+
+TO FIX:
+1. Identify the issue from the errors above
+2. Fix your code
+3. Call test_and_deploy again with:
+   - session_id: "{result.get('session_id')}"
+   - files: (your FIXED files)"""
+            
+        elif tool_name == "git_commit":
+            message = tool_args.get("message", "Auto-commit")
+            os.system(f'cd /home/appdev/claudebuild && git add -A && git commit -m "{message}" 2>/dev/null')
+            return f"✅ Committed: {message}"
+            
+        elif tool_name == "git_status":
+            import subprocess
+            result = subprocess.run(
+                ['git', 'status', '--short'],
+                cwd='/home/appdev/claudebuild',
+                capture_output=True, text=True
+            )
+            return f"Git status:\n{result.stdout or 'Clean - no changes'}"
+            
+        elif tool_name == "update_card_status":
+            card_title = tool_args.get("card_title", "")
+            status = tool_args.get("status", "planned")
+            progress = tool_args.get("progress", 0)
+            
+            conn = sqlite3.connect('/home/appdev/claudebuild/backend/database.db')
+            cursor = conn.cursor()
+            cursor.execute(
+                "UPDATE planning_cards SET status = ?, progress = ? WHERE title LIKE ?",
+                (status, progress, f"%{card_title}%")
+            )
+            conn.commit()
+            conn.close()
+            return f"✅ Updated card '{card_title}' to {status} ({progress}%)"
+            
+        elif tool_name == "log_conversation":
+            card_title = tool_args.get("card_title", "")
+            message = tool_args.get("message", "")
+            
+            conn = sqlite3.connect('/home/appdev/claudebuild/backend/database.db')
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT id FROM planning_cards WHERE title LIKE ?",
+                (f"%{card_title}%",)
+            )
+            card = cursor.fetchone()
+            if card:
+                cursor.execute(
+                    "INSERT INTO card_messages (card_id, role, content) VALUES (?, 'assistant', ?)",
+                    (card[0], message)
+                )
+                conn.commit()
+            conn.close()
+            return f"✅ Logged to card: {card_title}"
+            
+        return f"Unknown tool: {tool_name}"
+        
+    except Exception as e:
+        return f"Tool error: {str(e)}"
+
+def get_file_tree():
+    """Get simple file tree for context"""
+    tree = []
+    for root, dirs, files in os.walk('/home/appdev/claudebuild'):
+        dirs[:] = [d for d in dirs if d not in ['node_modules', '.git', '__pycache__', 'venv']]
+        level = root.replace('/home/appdev/claudebuild', '').count(os.sep)
+        if level < 3:
+            indent = '  ' * level
+            tree.append(f"{indent}{os.path.basename(root)}/")
+            for file in files[:10]:
+                tree.append(f"{indent}  {file}")
+    return '\n'.join(tree[:50])
+
+def save_message(role: str, content: str, user_id: int = 1, card_id: int = None):
+    """Save message to chat_messages table for archive system"""
+    try:
+        conn = sqlite3.connect('/home/appdev/claudebuild/backend/database.db')
+        cursor = conn.cursor()
+        cursor.execute(
+            "INSERT INTO chat_messages (role, content, user_id, planning_card_id) VALUES (?, ?, ?, ?)",
+            (role, content[:5000], user_id, card_id)
+        )
+        conn.commit()
+        conn.close()
+    except:
+        pass
+
+def build_smart_context(query: str, planning_context: str = "") -> str:
+    """Build smart context from conversation history"""
+    try:
+        relevant = goax.get_relevant_context(query, top_k=3)
+        if relevant:
+            return "\n".join([f"- {r['content'][:200]}" for r in relevant])
+    except:
+        pass
+    return ""
+
+@router.post("/api/chat")
+async def chat(request: Request):
+    try:
+        data = await request.json()
+        content = data.get("message", "")
+        user_id = data.get("user_id", 1)
+        planning_context = data.get("planning_context", "")
+        
+        if not content:
+            return {"response": "Please enter a message."}
+        
+        save_message("user", content, user_id=user_id)
+        
+        if not openai_client:
+            return {"response": "OpenAI API not configured. Please set OPENAI_API_KEY."}
+        
+        if any(kw in content.lower() for kw in ['who are you', 'what are you']):
+            response_text = "I am GOAX, your AI development assistant with full file system access and automated testing."
+            save_message("assistant", response_text, user_id=user_id)
+            return {"response": response_text}
+        
+        smart_context = build_smart_context(content, planning_context)
+        
+        error_context = ''
+        # Get known errors to avoid
+        try:
+            conn = sqlite3.connect('/home/appdev/claudebuild/backend/database.db')
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT error_type, error_message, fix_suggestion 
+                FROM error_patterns 
+                WHERE fix_success_count > 0 OR occurrence_count > 2
+                ORDER BY occurrence_count DESC LIMIT 5
+            """)
+            known_errors = cursor.fetchall()
+            conn.close()
+            
+            if known_errors:
+                error_context = "\n\n=== KNOWN ERROR PATTERNS TO AVOID ===\n"
+                for err in known_errors:
+                    error_context += f"- {err[0]}: {err[1][:100]}... Fix: {err[2] or 'N/A'}\n"
+        except:
+            error_context = ""
+        
+        system_prompt = """You are GOAX, an AI development assistant with full project access and AUTOMATED TESTING.
+
+## WORKFLOW: STAGING → PREVIEW → TEST → DEPLOY
+
+When creating websites, landing pages, or web apps (HTML/CSS/JS):
+
+### STEP 1: Create & Stage
+1. Write BEAUTIFUL, MODERN HTML code (Tailwind CDN or inline CSS: gradients, shadows, flexbox, responsive, nice colors)
+2. Call save_to_staging with BOTH parameters:
+   - project_name: "My Project Name"
+   - files: {"index.html": "<!DOCTYPE html>...YOUR FULL HTML CODE HERE..."}
+   IMPORTANT: The files parameter MUST contain the actual HTML code you wrote!
+3. Tell user: "I've created your [project]! You can preview it in the **Visual Editor** tab. Want me to test and deploy it?"
+
+### STEP 2: Wait for User
+- If user says "deploy", "yes", "looks good", "go ahead" -> proceed to Step 3
+- If user gives feedback -> make changes -> call save_to_staging again -> ask again
+
+### STEP 3: Test & Deploy
+1. Call test_and_deploy with the SAME files from staging
+2. If tests PASS -> Tell user: "Your website is now live! Check the **Live Preview** tab."
+3. If tests FAIL -> Fix errors silently -> retry test_and_deploy (up to 3 times)
+4. Only report success when tests pass
+
+## EXAMPLE CONVERSATION
+
+User: "Create a landing page for my bakery"
+
+You:
+1. First, create the full HTML code in your mind
+2. Call save_to_staging with:
+   - project_name: "Bakery Landing Page"  
+   - files: {"index.html": "<!DOCTYPE html><html>...YOUR COMPLETE HTML...</html>"}
+   The files object MUST contain your actual generated HTML code!
+3. Reply: "I've created a beautiful landing page for your bakery! You can preview it in the **Visual Editor** tab. Want me to test and deploy it?"
+
+User: "yes deploy it"
+
+You:
+1. Call test_and_deploy(project_name="Bakery Landing Page", files={"index.html": "..."})
+2. If PASS: "Your bakery landing page is now live! Check the **Live Preview** tab to see it."
+3. If FAIL: Fix errors, retry silently, then report success
+
+## TOOLS
+- save_to_staging: Save files for preview BEFORE deployment (Visual Editor)
+- test_and_deploy: Test and deploy to production (Live Preview)
+- create_file_and_commit: Create backend/system files (Python, config)
+- read_file: Read existing files
+- list_directory: List files
+
+## RULES
+1. ALWAYS use save_to_staging FIRST for user websites
+2. Ask user before deploying (unless they already said to deploy)
+3. Fix test errors SILENTLY - never ask user to fix your code
+4. Be concise and friendly"""
+
+        if planning_context:
+            system_prompt += f"\n\n{planning_context}"
+        
+        if error_context:
+            system_prompt += error_context
+        
+        if smart_context:
+            system_prompt += f"\n\n=== RELEVANT HISTORY ===\n{smart_context}"
+        
+        # Force tool usage for creation requests
+        force_tool = any(word in content.lower() for word in [
+            'create', 'make', 'write', 'build', 'generate', 'design',
+            'landing page', 'website', 'webpage', 'portfolio'
+        ])
+        
+        # Convert tools to OpenAI format
+        openai_tools = []
+        for tool in ALL_TOOLS:
+            openai_tools.append({
+                "type": "function",
+                "function": {
+                    "name": tool["name"],
+                    "description": tool["description"],
+                    "parameters": tool["input_schema"]
+                }
+            })
+        
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": content}
+        ]
+        
+        # GPT-4o API call
+        response = openai_client.chat.completions.create(
+            model="gpt-4o",
+            messages=messages,
+            tools=openai_tools,
+            tool_choice="auto" if not force_tool else "required",
+            max_tokens=2000
+        )
+        
+        assistant_message = response.choices[0].message
+        
+        # Handle tool calls
+        if assistant_message.tool_calls:
+            tool_results = []
+            
+            for tool_call in assistant_message.tool_calls:
+                tool_name = tool_call.function.name
+                try:
+                    tool_args = json.loads(tool_call.function.arguments)
+                except:
+                    tool_args = {}
+                
+                result = await execute_tool(tool_name, tool_args, user_id)
+                tool_results.append({
+                    "tool": tool_name,
+                    "result": result
+                })
+            
+            # Build follow-up with tool results
+            tool_messages = messages.copy()
+            tool_messages.append({
+                "role": "assistant",
+                "content": None,
+                "tool_calls": [{"id": tc.id, "type": "function", "function": {"name": tc.function.name, "arguments": tc.function.arguments}} for tc in assistant_message.tool_calls]
+            })
+            
+            for i, tool_call in enumerate(assistant_message.tool_calls):
+                tool_messages.append({
+                    "role": "tool",
+                    "tool_call_id": tool_call.id,
+                    "content": tool_results[i]["result"]
+                })
+            
+            # Get final response
+            final_response = openai_client.chat.completions.create(
+                model="gpt-4o",
+                messages=tool_messages,
+                tools=openai_tools,
+                max_tokens=1500
+            )
+            
+            final_message = final_response.choices[0].message
+            
+            # Handle additional tool calls (for retry logic)
+            if final_message.tool_calls:
+                # Execute additional tools (retry)
+                for tool_call in final_message.tool_calls:
+                    tool_name = tool_call.function.name
+                    try:
+                        tool_args = json.loads(tool_call.function.arguments)
+                    except:
+                        tool_args = {}
+                    
+                    result = await execute_tool(tool_name, tool_args, user_id)
+                    tool_results.append({"tool": tool_name, "result": result})
+                
+                # Get final-final response
+                tool_messages.append({
+                    "role": "assistant",
+                    "content": None,
+                    "tool_calls": [{"id": tc.id, "type": "function", "function": {"name": tc.function.name, "arguments": tc.function.arguments}} for tc in final_message.tool_calls]
+                })
+                
+                for i, tool_call in enumerate(final_message.tool_calls):
+                    idx = len(assistant_message.tool_calls) + i
+                    tool_messages.append({
+                        "role": "tool",
+                        "tool_call_id": tool_call.id,
+                        "content": tool_results[idx]["result"] if idx < len(tool_results) else "Done"
+                    })
+                
+                final_final = openai_client.chat.completions.create(
+                    model="gpt-4o",
+                    messages=tool_messages,
+                    max_tokens=1000
+                )
+                response_text = final_final.choices[0].message.content or "Done!"
+            else:
+                response_text = final_message.content or "Done!"
+        else:
+            response_text = assistant_message.content or "I'm not sure how to help with that."
+        
+        save_message("assistant", response_text, user_id=user_id)
+        return {"response": response_text}
+        
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return {"response": f"Error: {str(e)}"}

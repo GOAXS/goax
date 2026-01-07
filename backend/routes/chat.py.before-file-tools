@@ -1,0 +1,294 @@
+from fastapi import APIRouter, HTTPException
+from anthropic import Anthropic
+import os
+import json
+import httpx
+import sqlite3
+import sys
+
+sys.path.append('/home/appdev/claudebuild/backend/services')
+from conversation_parser import conversation_parser
+from goax_assistant import GOAXAssistant
+
+router = APIRouter()
+anthropic = Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"), timeout=30.0)
+goax = GOAXAssistant()
+
+# Planning tools
+PLANNING_TOOLS = [
+    {
+        "name": "update_card_status",
+        "description": "Update planning card status and progress when user reports completion or progress",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "card_title": {"type": "string", "description": "Card title (e.g., 'AI Agents')"},
+                "status": {"type": "string", "enum": ["planned", "in-progress", "done", "blocked"]},
+                "progress": {"type": "integer", "description": "Progress 0-100"}
+            },
+            "required": ["card_title", "status", "progress"]
+        }
+    },
+    {
+        "name": "log_conversation",
+        "description": "Log this conversation to a specific planning card when discussing a feature",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "card_title": {"type": "string", "description": "Card title to log conversation to"},
+                "message": {"type": "string", "description": "Summary of what was discussed"}
+            },
+            "required": ["card_title", "message"]
+        }
+    }
+]
+
+async def execute_tool(tool_name: str, tool_input: dict):
+    """Execute planning tools"""
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            cards_response = await client.get("http://localhost:8000/api/planning/cards")
+            cards = cards_response.json().get("cards", [])
+
+            card_title = tool_input["card_title"]
+            matching_card = next((c for c in cards if c["title"].lower() == card_title.lower()), None)
+
+            if not matching_card:
+                return f"❌ Card '{card_title}' not found"
+
+            if tool_name == "update_card_status":
+                await client.post(
+                    "http://localhost:8000/api/planning/update-card",
+                    json={
+                        "card_id": matching_card["id"],
+                        "updates": {
+                            "status": tool_input["status"],
+                            "progress": tool_input["progress"]
+                        }
+                    }
+                )
+                return f"✅ Updated '{card_title}' to {tool_input['status']} ({tool_input['progress']}%)"
+
+            elif tool_name == "log_conversation":
+                await client.post(
+                    "http://localhost:8000/api/planning/add-conversation",
+                    json={
+                        "card_id": matching_card["id"],
+                        "role": "user",
+                        "message": tool_input["message"]
+                    }
+                )
+                return f"✅ Logged conversation to '{card_title}'"
+
+        return "Unknown tool"
+    except Exception as e:
+        return f"❌ Tool error: {str(e)}"
+
+def save_message(role: str, content: str, planning_card_id: int = None):
+    """Save message to chat_messages table for archive system"""
+    try:
+        conn = sqlite3.connect('/home/appdev/claudebuild/backend/database.db')
+        cursor = conn.cursor()
+        
+        cursor.execute("""
+            INSERT INTO chat_messages (role, content, planning_card_id)
+            VALUES (?, ?, ?)
+        """, (role, content, planning_card_id))
+        
+        msg_id = cursor.lastrowid
+        conn.commit()
+        conn.close()
+        return msg_id
+    except Exception as e:
+        print(f"⚠️  Warning: Could not save message to archive: {e}")
+        return None
+
+def build_smart_context(user_message: str, planning_context: str) -> str:
+    """Build context using GOAX smart memory search"""
+    try:
+        query_type = goax.detect_query_type(user_message)
+        
+        if query_type:
+            print(f"🔍 GOAX detected history query: {query_type}")
+            # Extract key terms for better search
+            search_terms = user_message.lower()
+            # Remove common question words
+            for word in ['what', 'did', 'we', 'discuss', 'about', 'tell', 'me', 'show', 'find']:
+                search_terms = search_terms.replace(word, '')
+            search_terms = search_terms.strip().strip('?').strip()
+            # If nothing left, use original
+            if not search_terms:
+                search_terms = user_message
+            
+            print(f"🔍 Searching for: {search_terms}")
+            search_results = goax.search_all_levels(search_terms, query_type)
+            
+            context_parts = []
+            
+            if search_results.get('hourly'):
+                context_parts.append("=== RECENT WORK (Last 24 Hours) ===")
+                for summary in search_results['hourly'][:2]:
+                    context_parts.append(f"{summary['hour_start']}: {summary['summary'][:200]}")
+            
+            if search_results.get('daily'):
+                context_parts.append("=== PREVIOUS DAYS ===")
+                for day in search_results['daily'][:2]:
+                    context_parts.append(f"{day['date']}: {day['summary'][:150]}")
+            
+            recent = goax.get_last_n_messages(5)
+            if recent:
+                context_parts.append("=== RECENT CONVERSATION ===")
+                for msg in recent:
+                    role = msg['role'].upper()
+                    context_parts.append(f"{role}: {msg['content'][:150]}")
+            
+            result = "\n".join(context_parts)
+            print(f"🔍 Context built: {len(result)} chars, {len(context_parts)} parts")
+            print(f"🔍 Context content: {result[:300]}...")
+            return result
+        else:
+            recent = goax.get_last_n_messages(10)
+            if recent:
+                context_parts = []
+                for msg in recent:
+                    role = msg['role'].upper()
+                    context_parts.append(f"{role}: {msg['content']}")
+                return "\n".join(context_parts)
+            
+    except Exception as e:
+        print(f"⚠️  GOAX smart context error: {e}")
+        import traceback
+        traceback.print_exc()
+    
+    return ""
+
+@router.post("/api/chat")
+async def chat(message: dict):
+    try:
+        content = message.get("content", "")
+        mode = message.get("mode", "economy")
+        planning_context = message.get("planningContext", "")
+
+        save_message("user", content)
+
+        if any(kw in content.lower() for kw in ['who are you', 'what are you']):
+            response_text = "I am GOAX, your AI development assistant."
+            save_message("assistant", response_text)
+            return {"response": response_text}
+
+        smart_context = build_smart_context(content, planning_context)
+
+        system_prompt = """You are GOAX. You help manage the user's project planning board.
+
+When users discuss features:
+1. Use log_conversation to track important discussions about features
+2. Use update_card_status when they report completion or progress
+
+Examples:
+- "I finished X" → update_card_status + log_conversation
+- "Working on adding Y to X" → log_conversation(card_title="X", message="User working on adding Y")
+- "X is 50% done" → update_card_status + log_conversation
+
+Be proactive about logging conversations so nothing gets lost. Give helpful, concise responses.
+
+IMPORTANT: When RELEVANT HISTORY is provided below, USE IT to answer questions about past conversations and decisions."""
+
+        if planning_context:
+            system_prompt += f"\n\n{planning_context}"
+        
+        if smart_context:
+            system_prompt += f"\n\n=== RELEVANT HISTORY ===\n{smart_context}"
+
+        response = anthropic.messages.create(
+            model="claude-sonnet-4-20250514",
+            max_tokens=1500,
+            messages=[{"role": "user", "content": content}],
+            system=system_prompt,
+            tools=PLANNING_TOOLS
+        )
+
+        text_response = ""
+        tools_used = []
+
+        for block in response.content:
+            if block.type == "tool_use":
+                result = await execute_tool(block.name, block.input)
+                tools_used.append({"id": block.id, "result": result})
+            elif hasattr(block, "text"):
+                text_response = block.text
+
+        if tools_used and response.stop_reason == "tool_use":
+            tool_results = [
+                {"type": "tool_result", "tool_use_id": t["id"], "content": t["result"]}
+                for t in tools_used
+            ]
+
+            final_resp = anthropic.messages.create(
+                model="claude-sonnet-4-20250514",
+                max_tokens=1000,
+                messages=[
+                    {"role": "user", "content": content},
+                    {"role": "assistant", "content": response.content},
+                    {"role": "user", "content": tool_results}
+                ],
+                system=system_prompt
+            )
+
+            for b in final_resp.content:
+                if hasattr(b, "text"):
+                    text_response = b.text
+
+        text_response = text_response.replace("Claude", "GOAX").replace("Anthropic", "GOAX")
+
+        save_message("assistant", text_response)
+
+        print(f"🔍 DEBUG: About to run GOAX parser on message: {content[:50]}...")
+        try:
+            actions = conversation_parser.parse_message_for_tasks(
+                user_message=content,
+                assistant_response=text_response,
+                user_id=1
+            )
+            print(f"🔍 DEBUG: Actions returned: {actions}")
+            if actions:
+                for action in actions:
+                    if action['type'] == 'card_created':
+                        print(f"🤖 GOAX created card: {action['title']}")
+                        card_id = action['card_id']
+                        conversation_parser.link_conversation_to_card(card_id, 'user', content)
+                        conversation_parser.link_conversation_to_card(card_id, 'assistant', text_response)
+
+                        conn = sqlite3.connect('/home/appdev/claudebuild/backend/database.db')
+                        cursor = conn.cursor()
+                        cursor.execute("UPDATE planning_cards SET assignees = ? WHERE id = ?", ("User + GOAX", card_id))
+                        conn.commit()
+                        conn.close()
+                        
+                        save_message("user", content, card_id)
+                        save_message("assistant", text_response, card_id)
+                        
+                    elif action['type'] == 'decision_finalized':
+                        print(f"✓ GOAX saved decision: {action['decision']}")
+
+            print(f"🔍 DEBUG: Detecting relationships...")
+            relationships = conversation_parser.detect_relationships(content, text_response, 1)
+            print(f"🔍 DEBUG: Relationships found: {relationships}")
+            if relationships:
+                for rel in relationships:
+                    print(f"🔗 GOAX linked cards: {rel['from']} -> {rel['to']}")
+        except Exception as e:
+            import traceback
+            print(f"❌ GOAX parser error: {e}")
+            print(f"❌ Full traceback:")
+            traceback.print_exc()
+
+        return {
+            "response": text_response or "Done",
+            "usage": {
+                "input_tokens": response.usage.input_tokens,
+                "output_tokens": response.usage.output_tokens
+            }
+        }
+
+    except Exception as e:
+        return {"response": f"Error: {str(e)}"}

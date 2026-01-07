@@ -1,0 +1,104 @@
+{
+  "cards": [
+    {
+      "id": 1,
+      "title": "File Editor",
+      "icon": "\ud83d\udcdd",
+      "type": "feature",
+      "status": "done",
+      "progress": 100,
+      "x": 100,
+      "y": 50,
+      "description": "Monaco editor with syntax highlighting",
+      "cost": 0,
+      "conversations": [
+        {
+          "timestamp": "2026-01-01T06:46:49.471571",
+          "role": "user",
+          "message": "User working on adding authentication to the File Editor"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "AI Agents",
+      "icon": "\ud83e\udd16",
+      "type": "feature",
+      "status": "done",
+      "progress": 100,
+      "x": 300,
+      "y": 50,
+      "description": "Multi-agent AI system",
+      "cost": 0,
+      "conversations": []
+    },
+    {
+      "id": 3,
+      "title": "Cloud Deploy",
+      "icon": "\ud83d\ude80",
+      "type": "feature",
+      "status": "in-progress",
+      "progress": 75,
+      "x": 900,
+      "y": 50,
+      "description": "One-click deployment",
+      "cost": 0,
+      "conversations": [
+        {
+          "timestamp": "2026-01-01T06:49:30.084855",
+          "role": "user",
+          "message": "User reports 75% completion on Cloud Deploy feature"
+        }
+      ]
+    },
+    {
+      "id": 1767244960453,
+      "title": "New Feature",
+      "icon": "\ud83d\udcdd",
+      "type": "feature",
+      "status": "planned",
+      "progress": 0,
+      "x": 500,
+      "y": 50,
+      "description": "Click to edit description",
+      "cost": 0,
+      "provider": null,
+      "conversations": []
+    },
+    {
+      "id": 1767245052154,
+      "title": "Test",
+      "icon": "\ud83d\udcdd",
+      "type": "feature",
+      "status": "planned",
+      "progress": 0,
+      "x": 700,
+      "y": 50,
+      "description": "Click to edit description",
+      "cost": 0,
+      "provider": null,
+      "conversations": []
+    },
+    {
+      "id": 1767247955709,
+      "title": "test Feature",
+      "icon": "\ud83d\udcdd",
+      "type": "feature",
+      "status": "done",
+      "progress": 100,
+      "x": 1100,
+      "y": 50,
+      "description": "Click to edit description",
+      "cost": 0,
+      "provider": null,
+      "conversations": [
+        {
+          "timestamp": "2026-01-01T06:50:28.198095",
+          "role": "user",
+          "message": "User completed the test feature"
+        }
+      ]
+    }
+  ],
+  "connections": []
+}

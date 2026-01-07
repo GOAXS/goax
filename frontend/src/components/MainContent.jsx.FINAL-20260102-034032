@@ -1,0 +1,61 @@
+import ChatInterface from './ChatInterface'
+import PreviewGallery from '../PreviewGallery'
+import DeployPanel from '../DeployPanel'
+import ToolsPanel from '../ToolsPanel'
+import VideoStudio from '../VideoStudio'
+import FileEditor from '../FileEditor'
+
+export default function MainContent({ 
+  viewMode, 
+  selectedTool,
+  chatFloating,
+  selectedFile,
+  openFiles,
+  setSelectedFile,
+  setOpenFiles,
+  setViewMode 
+}) {
+  // Chat view
+  if (viewMode === 'chat' && !chatFloating) {
+    return <ChatInterface />
+  }
+
+  // Tools view
+  if (viewMode === 'tools') {
+    return <ToolsPanel tool={selectedTool} />
+  }
+
+  // Video Studio
+  if (viewMode === 'videos') {
+    return <VideoStudio />
+  }
+
+  // Preview Gallery
+  if (viewMode === 'preview') {
+    return <PreviewGallery />
+  }
+
+  // Deploy Panel
+  if (viewMode === 'deploy') {
+    return <DeployPanel />
+  }
+
+  // File Editor
+  if (viewMode === 'file-editor' && selectedFile) {
+    return (
+      <FileEditor 
+        file={selectedFile} 
+        openFiles={openFiles} 
+        onSwitchFile={(f) => setSelectedFile(f)} 
+        onClose={() => { 
+          setOpenFiles(openFiles.filter(f => f.path !== selectedFile.path))
+          setSelectedFile(null)
+          setViewMode('chat')
+        }} 
+      />
+    )
+  }
+
+  // Default: show chat
+  return <ChatInterface />
+}

@@ -1,0 +1,164 @@
+from fastapi import APIRouter, HTTPException
+from anthropic import Anthropic
+import os
+import json
+import httpx
+
+router = APIRouter()
+anthropic = Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"), timeout=30.0)
+
+# Planning tools
+PLANNING_TOOLS = [
+    {
+        "name": "update_card_status",
+        "description": "Update planning card status and progress when user reports completion or progress",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "card_title": {"type": "string", "description": "Card title (e.g., 'AI Agents')"},
+                "status": {"type": "string", "enum": ["planned", "in-progress", "done", "blocked"]},
+                "progress": {"type": "integer", "description": "Progress 0-100"}
+            },
+            "required": ["card_title", "status", "progress"]
+        }
+    },
+    {
+        "name": "log_conversation",
+        "description": "Log this conversation to a specific planning card when discussing a feature",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "card_title": {"type": "string", "description": "Card title to log conversation to"},
+                "message": {"type": "string", "description": "Summary of what was discussed"}
+            },
+            "required": ["card_title", "message"]
+        }
+    }
+]
+
+async def execute_tool(tool_name: str, tool_input: dict):
+    """Execute planning tools"""
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            # Get cards
+            cards_response = await client.get("http://localhost:8000/api/planning/cards")
+            cards = cards_response.json().get("cards", [])
+            
+            card_title = tool_input["card_title"]
+            matching_card = next((c for c in cards if c["title"].lower() == card_title.lower()), None)
+            
+            if not matching_card:
+                return f"❌ Card '{card_title}' not found"
+            
+            if tool_name == "update_card_status":
+                # Update card
+                await client.post(
+                    "http://localhost:8000/api/planning/update-card",
+                    json={
+                        "card_id": matching_card["id"],
+                        "updates": {
+                            "status": tool_input["status"],
+                            "progress": tool_input["progress"]
+                        }
+                    }
+                )
+                return f"✅ Updated '{card_title}' to {tool_input['status']} ({tool_input['progress']}%)"
+            
+            elif tool_name == "log_conversation":
+                # Add conversation
+                await client.post(
+                    "http://localhost:8000/api/planning/add-conversation",
+                    json={
+                        "card_id": matching_card["id"],
+                        "role": "user",
+                        "message": tool_input["message"]
+                    }
+                )
+                return f"✅ Logged conversation to '{card_title}'"
+        
+        return "Unknown tool"
+    except Exception as e:
+        return f"❌ Tool error: {str(e)}"
+
+@router.post("/api/chat")
+async def chat(message: dict):
+    try:
+        content = message.get("content", "")
+        mode = message.get("mode", "economy")
+        planning_context = message.get("planningContext", "")
+        
+        # Identity check
+        if any(kw in content.lower() for kw in ['who are you', 'what are you']):
+            return {"response": "I am GOAX, your AI development assistant."}
+        
+        is_question = content.strip().endswith('?')
+        
+        # System prompt
+        system_prompt = """You are GOAX. You help manage the user's project planning board.
+
+When users discuss features:
+1. Use log_conversation to track important discussions about features
+2. Use update_card_status when they report completion or progress
+
+Examples:
+- "I finished X" → update_card_status + log_conversation
+- "Working on adding Y to X" → log_conversation(card_title="X", message="User working on adding Y")
+- "X is 50% done" → update_card_status + log_conversation
+
+Be proactive about logging conversations so nothing gets lost. Be brief."""
+
+        if planning_context:
+            system_prompt += f"\n\n{planning_context}"
+        
+        # Call Claude
+        response = anthropic.messages.create(
+            model="claude-sonnet-4-20250514",
+            max_tokens=800,
+            messages=[{"role": "user", "content": content}],
+            system=system_prompt,
+            tools=PLANNING_TOOLS
+        )
+        
+        # Process tool use - handle multiple tools
+        text_response = ""
+        tools_used = []
+        
+        for block in response.content:
+            if block.type == "tool_use":
+                result = await execute_tool(block.name, block.input)
+                tools_used.append({"id": block.id, "result": result})
+            elif hasattr(block, "text"):
+                text_response = block.text
+        
+        # If tools were used, get final response
+        if tools_used and response.stop_reason == "tool_use":
+            tool_results = [
+                {"type": "tool_result", "tool_use_id": t["id"], "content": t["result"]}
+                for t in tools_used
+            ]
+            
+            final_resp = anthropic.messages.create(
+                model="claude-sonnet-4-20250514",
+                max_tokens=300,
+                messages=[
+                    {"role": "user", "content": content},
+                    {"role": "assistant", "content": response.content},
+                    {"role": "user", "content": tool_results}
+                ],
+                system=system_prompt
+            )
+            
+            for b in final_resp.content:
+                if hasattr(b, "text"):
+                    text_response = b.text
+        
+        # Clean response
+        text_response = text_response.replace("Claude", "GOAX").replace("Anthropic", "GOAX")
+        
+        if not is_question and mode == 'economy' and not tools_used:
+            text_response = "✓ Done"
+        
+        return {"response": text_response or "Done"}
+        
+    except Exception as e:
+        return {"response": f"Error: {str(e)}"}

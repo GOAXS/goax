@@ -1,0 +1,463 @@
+import { useState, useEffect } from 'react'
+import { Folder, File, FileCode, FileJson, FileText, FileType, FileImage, ChevronDown, ChevronRight, Plus, Zap, Settings, CheckCircle, Eye, History, TrendingUp, MessageSquare, Maximize2, Minimize2, Move, Cloud, LogIn, Film } from 'lucide-react'
+import ChatInterface from './components/ChatInterface'
+import PreviewGallery from './PreviewGallery'
+import DeployPanel from './DeployPanel'
+import ToolsPanel from './ToolsPanelWrapper'
+import AuthPage from './components/AuthPage'
+import VideoStudio from './VideoStudio'
+import UserProfile from './UserProfile'
+import FileEditor from './FileEditor'
+import FileUploader from './FileUploader'
+import ContextMenu from './ContextMenu'
+import FileActionModal from './FileActionModal'
+
+function App() {
+  const [expandedFolders, setExpandedFolders] = useState(['frontend', 'backend'])
+  const [selectedProject, setSelectedProject] = useState('Loading...')
+  const [showProjects, setShowProjects] = useState(false)
+  const [viewMode, setViewMode] = useState('chat')
+  const [showProfile, setShowProfile] = useState(false)
+  const [chatFloating, setChatFloating] = useState(false)
+  const [chatMinimized, setChatMinimized] = useState(false)
+  const [chatPosition, setChatPosition] = useState({ x: window.innerWidth - 420, y: 100 })
+  const [isDragging, setIsDragging] = useState(false)
+  const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 })
+  const [showAuth, setShowAuth] = useState(false)
+  const [selectedFile, setSelectedFile] = useState(null)
+  const [openFiles, setOpenFiles] = useState([])
+  const [uploadFolder, setUploadFolder] = useState(null)
+  const [contextMenu, setContextMenu] = useState(null)
+  const [fileAction, setFileAction] = useState(null)
+  const [sidebarWidth, setSidebarWidth] = useState(256)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [sortBy, setSortBy] = useState('name')
+  const [recentFiles, setRecentFiles] = useState([])
+  const [favorites, setFavorites] = useState([])
+  const [projects, setProjects] = useState([])
+  const [fileTree, setFileTree] = useState({})
+  const [stats, setStats] = useState({})
+  const [costs, setCosts] = useState({})
+
+  useEffect(() => {
+    fetch('http://34.11.118.38:8000/api/projects/current')
+      .then(res => res.json())
+      .then(data => setSelectedProject(data.name))
+      .catch(() => setSelectedProject('GOAX'))
+    
+    fetch('http://34.11.118.38:8000/api/projects')
+      .then(res => res.json())
+      .then(data => setProjects(data.projects || []))
+    
+    fetch('http://34.11.118.38:8000/api/filesystem/tree')
+      .then(res => res.json())
+      .then(data => setFileTree(data.tree || {}))
+    
+    fetch('http://34.11.118.38:8000/api/filesystem/stats')
+      .then(res => res.json())
+      .then(data => setStats(data || {}))
+    
+    fetch('http://34.11.118.38:8000/api/analytics/costs')
+      .then(res => res.json())
+      .then(data => setCosts(data || {}))
+
+    // Load from localStorage
+    const savedRecent = localStorage.getItem('recentFiles')
+    const savedFavorites = localStorage.getItem('favorites')
+    if (savedRecent) setRecentFiles(JSON.parse(savedRecent))
+    if (savedFavorites) setFavorites(JSON.parse(savedFavorites))
+  }, [])
+
+  const toggleFolder = (folder) => {
+    setExpandedFolders(prev =>
+      prev.includes(folder) ? prev.filter(f => f !== folder) : [...prev, folder]
+    )
+  }
+
+ const handleFileClick = (name, path) => {
+    const file = { name, path }
+    setSelectedFile(file)
+    setViewMode('file-editor')
+    
+    // Add to open files
+    if (!openFiles.find(f => f.path === path)) {
+      setOpenFiles([...openFiles, file])
+    }
+    
+    // Add to recent files
+    setRecentFiles(prev => {
+      const filtered = prev.filter(f => f.path !== path)
+      const updated = [file, ...filtered].slice(0, 10)
+      localStorage.setItem('recentFiles', JSON.stringify(updated))
+      return updated
+    })
+  }
+
+  const getFileIcon = (filename) => {
+    const ext = filename.split('.').pop().toLowerCase()
+    const iconProps = "w-4 h-4"
+    
+    if (ext === 'jsx' || ext === 'js' || ext === 'ts' || ext === 'tsx') return <FileCode className={`${iconProps} text-blue-400`} />
+    if (ext === 'py') return <FileCode className={`${iconProps} text-yellow-400`} />
+    if (ext === 'json') return <FileJson className={`${iconProps} text-green-400`} />
+    if (ext === 'txt' || ext === 'md') return <FileText className={`${iconProps} text-slate-400`} />
+    if (ext === 'css' || ext === 'html') return <FileCode className={`${iconProps} text-purple-400`} />
+    if (ext === 'png' || ext === 'jpg' || ext === 'jpeg' || ext === 'gif') return <FileImage className={`${iconProps} text-pink-400`} />
+    return <File className={`${iconProps} text-slate-500`} />
+  }
+
+  const renderFileTree = (tree, path = '') => {
+    if (!tree || typeof tree !== 'object') return null
+    
+    return Object.entries(tree).map(([name, content]) => {
+      const fullPath = path ? `${path}/${name}` : name
+      const isFolder = typeof content === 'object' && content !== null
+      const isExpanded = expandedFolders.includes(fullPath)
+
+      return (
+        <div key={fullPath} className="select-none">
+          <div
+            className="flex items-center gap-1 py-1 px-2 hover:bg-slate-800 cursor-pointer rounded group"
+            onClick={() => isFolder ? toggleFolder(fullPath) : handleFileClick(name, fullPath)}
+            onContextMenu={(e) => { e.preventDefault(); setContextMenu({ x: e.clientX, y: e.clientY, target: { name, path: fullPath, isFolder } }) }}
+          >
+            {isFolder ? (
+              <>
+                {isExpanded ? <ChevronDown className="w-4 h-4 text-slate-500" /> : <ChevronRight className="w-4 h-4 text-slate-500" />}
+                <Folder className="w-4 h-4 text-purple-400" />
+              </>
+            ) : (
+              <>
+                <div className="w-4" />
+                { getFileIcon(name) }
+              </>
+            )}
+            <span className="text-sm text-slate-300 group-hover:text-white truncate max-w-[180px]">{name}</span>
+          </div>
+          {isFolder && isExpanded && (
+            <div className="ml-4 border-l border-slate-700 pl-2">
+              {renderFileTree(content, fullPath)}
+            </div>
+          )}
+        </div>
+      )
+    })
+  }
+
+  const handleMouseDown = (e) => {
+    if (!chatFloating) return
+    setIsDragging(true)
+    setDragOffset({
+      x: e.clientX - chatPosition.x,
+      y: e.clientY - chatPosition.y
+    })
+  }
+
+  const handleMouseMove = (e) => {
+    if (!isDragging) return
+    setChatPosition({
+      x: e.clientX - dragOffset.x,
+      y: e.clientY - dragOffset.y
+    })
+  }
+
+  const handleMouseUp = () => {
+    setIsDragging(false)
+  }
+
+  useEffect(() => {
+    if (isDragging) {
+      window.addEventListener('mousemove', handleMouseMove)
+      window.addEventListener('mouseup', handleMouseUp)
+      return () => {
+        window.removeEventListener('mousemove', handleMouseMove)
+        window.removeEventListener('mouseup', handleMouseUp)
+      }
+    }
+  }, [isDragging])
+
+  if (showAuth) {
+    return <AuthPage onClose={() => setShowAuth(false)} />
+  }
+
+  return (
+    <div className="h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950 text-white flex" onMouseMove={handleMouseMove} onMouseUp={handleMouseUp}>
+      <div className="border-r border-slate-800 flex flex-col relative" style={{ width: `${sidebarWidth}px` }}>
+        <div className="p-4 border-b border-slate-800">
+          <div className="flex items-center justify-between mb-4">
+            <h1 className="text-xl font-bold bg-gradient-to-r from-purple-400 to-pink-400 bg-clip-text text-transparent">GOAX</h1>
+            <div className="flex gap-2">
+              <button onClick={() => setShowAuth(true)} className="p-1.5 hover:bg-slate-800 rounded" title="Login">
+                <LogIn className="w-4 h-4 text-slate-400" />
+              </button>
+              <button onClick={() => setShowProfile(true)} className="p-1.5 hover:bg-slate-800 rounded" title="Settings">
+                <Settings className="w-4 h-4 text-slate-400 cursor-pointer hover:text-purple-400 transition-colors" />
+              </button>
+            </div>
+          </div>
+          
+          <div className="relative">
+            <button
+              onClick={() => setShowProjects(!showProjects)}
+              className="w-full flex items-center justify-between px-3 py-2 bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors"
+            >
+              <div className="flex items-center gap-2">
+                <Zap className="w-4 h-4 text-purple-400" />
+                <span className="text-sm font-medium">{selectedProject}</span>
+              </div>
+              <ChevronDown className={`w-4 h-4 transition-transform ${showProjects ? 'rotate-180' : ''}`} />
+            </button>
+            
+            {showProjects && projects.length > 0 && (
+              <div className="absolute top-full left-0 right-0 mt-1 bg-slate-800 border border-slate-700 rounded-lg shadow-xl z-10">
+                {projects.map(proj => (
+                  <button
+                    key={proj.id}
+                    onClick={() => { setSelectedProject(proj.name); setShowProjects(false) }}
+                    className="w-full text-left px-3 py-2 text-sm hover:bg-slate-700 first:rounded-t-lg last:rounded-b-lg"
+                  >
+                    {proj.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4">
+          <div className="mb-4">
+            <div className="text-xs font-semibold text-slate-500 mb-2 flex items-center justify-between">
+              <span>FILES</span>
+              <span className="text-purple-400">{stats.total_files || 17} files</span>
+            </div>
+            {renderFileTree(fileTree)}
+          </div>
+        </div>
+
+{/* Search and Toolbar */}
+            <div className="px-2 mb-3 space-y-2">
+              <input
+                type="text"
+                placeholder="Search files..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full px-3 py-1.5 text-xs bg-slate-800 border border-slate-700 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setExpandedFolders(['frontend', 'frontend/src', 'frontend/components', 'backend', 'backend/routes'])}
+                  className="flex-1 px-2 py-1 bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 rounded"
+                >
+                  Expand All
+                </button>
+                <button
+                  onClick={() => setExpandedFolders([])}
+                  className="flex-1 px-2 py-1 bg-slate-800 hover:bg-slate-700 text-xs text-slate-300 rounded"
+                >
+                  Collapse All
+                </button>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value)}
+                  className="flex-1 px-2 py-1 bg-slate-800 border border-slate-700 text-xs text-white rounded"
+                >
+                  <option value="name">Name</option>
+                  <option value="type">Type</option>
+                </select>
+              </div>
+            </div>
+
+{/* Favorites */}
+            {favorites.length > 0 && (
+              <div className="mb-3 px-2">
+                <div className="text-xs font-semibold text-yellow-400 mb-1 flex items-center gap-1">
+                  ⭐ FAVORITES
+                </div>
+                {favorites.map(fav => (
+                 <div key={fav.path} onClick={() => handleFileClick(fav.name, fav.path)} onContextMenu={(e) => { e.preventDefault(); setContextMenu({ x: e.clientX, y: e.clientY, target: { name: fav.name, path: fav.path, isFolder: false } }) }}
+                    className="flex items-center gap-2 py-1 px-2 hover:bg-slate-800 cursor-pointer rounded text-sm">
+                    {getFileIcon(fav.name)}
+                    <span className="text-slate-300 truncate flex-1">{fav.name}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+        <div className="p-4 border-t border-slate-800">
+          <div className="space-y-2 text-xs">
+            <div className="flex justify-between">
+              <span className="text-slate-500">Budget</span>
+              <span className="text-white font-mono">${costs.total_month || '0.8'}/$50</span>
+            </div>
+            <div className="space-y-1">
+              <div className="flex justify-between">
+                <span className="text-slate-600">AI Requests</span>
+                <span className="text-slate-400">${costs.ai_requests || '0.50'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">Cloud Hosting</span>
+                <span className="text-slate-400">${costs.cloud_hosting || '0.20'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-600">API Calls</span>
+                <span className="text-slate-400">${costs.api_calls || '0.10'}</span>
+              </div>
+            </div>
+            <div className="mt-2 text-xs text-slate-500">Projected: ${costs.projected || '9.80'}/mo</div>
+          </div>
+        </div>
+      </div>
+
+    {/* Resize Handle */}
+      <div 
+        className="w-1 hover:w-2 bg-slate-700 hover:bg-blue-500 cursor-col-resize transition-all"
+        onMouseDown={(e) => {
+          e.preventDefault()
+          const startX = e.clientX
+          const startWidth = sidebarWidth
+          const handleMouseMove = (e) => {
+            const newWidth = startWidth + (e.clientX - startX)
+            if (newWidth >= 200 && newWidth <= 500) setSidebarWidth(newWidth)
+          }
+          const handleMouseUp = () => {
+            document.removeEventListener('mousemove', handleMouseMove)
+            document.removeEventListener('mouseup', handleMouseUp)
+          }
+          document.addEventListener('mousemove', handleMouseMove)
+          document.addEventListener('mouseup', handleMouseUp)
+        }}
+      />
+
+      <div className="flex-1 flex flex-col relative">
+        <div className="border-b border-slate-800 px-6 py-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-2xl font-bold">Build Anything</h2>
+              <p className="text-slate-400 text-sm">Natural language → Full-stack app in seconds</p>
+            </div>
+            
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2 px-4 py-2 bg-slate-800 rounded-lg">
+                <div className="flex items-center gap-2">
+                  <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse"></div>
+                  <span className="text-sm text-slate-300">Economy mode</span>
+                </div>
+              </div>
+
+              <div className="flex gap-2 bg-slate-800 p-1 rounded-lg">
+                <button
+                  onClick={() => setViewMode('chat')}
+                  className={`px-3 py-1.5 rounded flex items-center gap-2 text-sm transition-colors ${
+                    viewMode === 'chat' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <MessageSquare className="w-4 h-4" />
+                  Chat
+                </button>
+                <button
+                  onClick={() => setViewMode('tools')}
+                  className={`px-3 py-1.5 rounded flex items-center gap-2 text-sm transition-colors ${
+                    viewMode === 'tools' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <TrendingUp className="w-4 h-4" />
+                  Tools
+                </button>
+                <button
+                  onClick={() => setViewMode('videos')}
+                  className={`px-3 py-1.5 rounded flex items-center gap-2 text-sm transition-colors ${
+                    viewMode === 'videos' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Film className="w-4 h-4" />
+                  Video Studio
+                </button>
+                <button
+                  onClick={() => setViewMode('preview')}
+                  className={`px-3 py-1.5 rounded flex items-center gap-2 text-sm transition-colors ${
+                    viewMode === 'preview' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Eye className="w-4 h-4" />
+                  Preview
+                </button>
+                <button
+                  onClick={() => setViewMode('deploy')}
+                  className={`px-3 py-1.5 rounded flex items-center gap-2 text-sm transition-colors ${
+                    viewMode === 'deploy' ? 'bg-purple-600 text-white' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Cloud className="w-4 h-4" />
+                  Deploy
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-hidden relative">
+          {viewMode === 'chat' && !chatFloating && <ChatInterface />}
+          {viewMode === 'preview' && <PreviewGallery />}
+          {viewMode === 'deploy' && <DeployPanel />}
+          {viewMode === 'tools' && <ToolsPanel tool="quality" />}
+          {viewMode === 'videos' && <VideoStudio />}
+          {viewMode === 'file-editor' && selectedFile && <FileEditor file={selectedFile} openFiles={openFiles} onSwitchFile={(f) => setSelectedFile(f)} onClose={() => { setOpenFiles(openFiles.filter(f => f.path !== selectedFile.path)); setSelectedFile(null); setViewMode('chat') }} />}
+          
+          {chatFloating && !chatMinimized && (
+            <div
+              style={{
+                position: 'fixed',
+                left: chatPosition.x,
+                top: chatPosition.y,
+                width: '400px',
+                height: '500px',
+                zIndex: 1000
+              }}
+              className="bg-slate-900 border border-slate-700 rounded-xl shadow-2xl flex flex-col"
+            >
+              <div
+                className="flex items-center justify-between px-4 py-3 border-b border-slate-700 cursor-move bg-slate-800 rounded-t-xl"
+                onMouseDown={handleMouseDown}
+              >
+                <div className="flex items-center gap-2">
+                  <MessageSquare className="w-4 h-4 text-purple-400" />
+                  <span className="font-semibold text-sm">Chat</span>
+                </div>
+                <div className="flex gap-2">
+                  <button onClick={() => setChatMinimized(true)} className="p-1 hover:bg-slate-700 rounded">
+                    <Minimize2 className="w-4 h-4" />
+                  </button>
+                  <button onClick={() => setChatFloating(false)} className="p-1 hover:bg-slate-700 rounded">
+                    <Maximize2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+              <div className="flex-1 overflow-hidden">
+                <ChatInterface />
+              </div>
+            </div>
+          )}
+
+          {chatFloating && chatMinimized && (
+            <button
+              onClick={() => setChatMinimized(false)}
+              className="fixed bottom-4 right-4 p-4 bg-purple-600 hover:bg-purple-700 rounded-full shadow-lg z-1000"
+            >
+              <MessageSquare className="w-6 h-6" />
+            </button>
+          )}
+        </div>
+      </div>
+      
+      {uploadFolder && <FileUploader targetFolder={uploadFolder} onClose={() => setUploadFolder(null)} onSuccess={() => fetch('http://34.11.118.38:8000/api/filesystem/tree').then(res => res.json()).then(data => setFileTree(data.tree || {}))} />}
+
+      {contextMenu && <ContextMenu x={contextMenu.x} y={contextMenu.y} target={contextMenu.target} favorites={favorites} onClose={() => setContextMenu(null)} onAction={(action) => { if (action === 'upload') { setUploadFolder(contextMenu.target.path); setContextMenu(null) } else if (action === 'favorite') { const file = { name: contextMenu.target.name, path: contextMenu.target.path }; setFavorites(prev => { const existing = prev.find(f => f.path === file.path); const updated = existing ? prev.filter(f => f.path !== file.path) : [...prev, file]; localStorage.setItem('favorites', JSON.stringify(updated)); return updated }); setContextMenu(null) } else { setFileAction({ action, target: contextMenu.target }); setContextMenu(null) } }} />}
+
+      {fileAction && <FileActionModal action={fileAction.action} target={fileAction.target} folders={['frontend', 'frontend/src', 'backend', 'backend/routes']} onClose={() => setFileAction(null)} onSuccess={() => { fetch('http://34.11.118.38:8000/api/filesystem/tree').then(res => res.json()).then(data => setFileTree(data.tree || {})); setFileAction(null) }} />}
+
+      {showProfile && <UserProfile onClose={() => setShowProfile(false)} />}
+    </div>
+  )
+}
+
+export default App

@@ -1,0 +1,320 @@
+from fastapi import APIRouter
+from fastapi import File, UploadFile
+import os
+import json
+
+router = APIRouter()
+
+@router.get("/api/filesystem/tree")
+async def get_file_tree():
+    """Get actual project file structure"""
+    project_root = "/home/appdev/claudebuild"
+    
+    def scan_directory(path, max_depth=3, current_depth=0):
+        if current_depth >= max_depth:
+            return None
+        
+        try:
+            items = {}
+            for item in os.listdir(path):
+                # Skip hidden files, node_modules, venv, etc
+                if item.startswith('.') or item in ['node_modules', 'venv', '__pycache__', 'dist', 'build']:
+                    continue
+                
+                item_path = os.path.join(path, item)
+                
+                if os.path.isdir(item_path):
+                    # Recursively scan subdirectory
+                    items[item] = scan_directory(item_path, max_depth, current_depth + 1)
+                else:
+                    # It's a file
+                    items[item] = None
+            
+            return items if items else None
+        except PermissionError:
+            return None
+    
+    tree = {
+        "frontend": scan_directory(f"{project_root}/frontend/src"),
+        "backend": scan_directory(f"{project_root}/backend")
+    }
+    
+    return {"tree": tree}
+
+@router.get("/api/filesystem/projects")
+async def get_projects():
+    """Get list of user projects (from database or filesystem)"""
+    # For now, scan for project folders or return from DB
+    # This is a placeholder - in production, read from user's projects table
+    
+    projects = [
+        {
+            "id": "ecommerce",
+            "name": "GOAX Platform",
+            "lastModified": "2h ago",
+            "components": 3
+        },
+        {
+            "id": "login",
+            "name": "Component Library",
+            "lastModified": "1d ago",
+            "components": 2
+        },
+        {
+            "id": "dashboard",
+            "name": "Full-Stack App",
+            "lastModified": "2d ago",
+            "components": 4
+        }
+    ]
+    
+    return {"projects": projects}
+
+@router.get("/api/filesystem/stats")
+async def get_project_stats():
+    """Get project statistics"""
+    project_root = "/home/appdev/claudebuild"
+    
+    # Count components
+    components_dir = f"{project_root}/frontend/src/components"
+    components = len([f for f in os.listdir(components_dir) if f.endswith('.jsx')]) if os.path.exists(components_dir) else 0
+    
+    # Count backend routes
+    routes_dir = f"{project_root}/backend/routes"
+    routes = len([f for f in os.listdir(routes_dir) if f.endswith('.py') and f != '__init__.py']) if os.path.exists(routes_dir) else 0
+    
+    # Check database
+    db_path = f"{project_root}/backend/database.db"
+    has_database = os.path.exists(db_path)
+    
+    if has_database:
+        import sqlite3
+        conn = sqlite3.connect(db_path)
+        cursor = conn.cursor()
+        cursor.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        tables = len(cursor.fetchall())
+        conn.close()
+    else:
+        tables = 0
+    
+    return {
+        "components": components,
+        "routes": routes,
+        "database_tables": tables,
+        "has_database": has_database
+    }
+
+@router.get("/read")
+async def read_file(path: str):
+    try:
+        full_path = f"/home/appdev/claudebuild/{path}"
+        with open(full_path, 'r') as f:
+            return {"status": "success", "content": f.read()}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+@router.post("/write")
+async def write_file(request: dict):
+    try:
+        full_path = f"/home/appdev/claudebuild/{request['path']}"
+        with open(full_path, 'w') as f:
+            f.write(request['content'])
+        return {"status": "success"}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+@router.get("/read")
+async def read_file(path: str):
+    """Read file content"""
+    try:
+        full_path = f"/home/appdev/claudebuild/{path}"
+        with open(full_path, 'r', encoding='utf-8') as f:
+            content = f.read()
+        return {"status": "success", "content": content}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+@router.post("/write")
+async def write_file(request: dict):
+    """Write file content"""
+    try:
+        path = request.get('path')
+        content = request.get('content')
+        full_path = f"/home/appdev/claudebuild/{path}"
+        with open(full_path, 'w', encoding='utf-8') as f:
+            f.write(content)
+        return {"status": "success"}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+@router.post("/upload")
+async def upload_file(file: UploadFile = File(...), folder: str = ""):
+    """Upload a file to specified folder"""
+    try:
+        content = await file.read()
+        file_path = f"/home/appdev/claudebuild/{folder}/{file.filename}"
+        
+        # Create directory if it doesn't exist
+        os.makedirs(os.path.dirname(file_path), exist_ok=True)
+        
+        # Save file
+        with open(file_path, 'wb') as f:
+            f.write(content)
+        
+        return {"status": "success", "path": file_path, "filename": file.filename}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+@router.post("/create-file")
+async def create_file(request: dict):
+    """Create a new file with content"""
+    try:
+        folder = request.get('folder', '')
+        filename = request.get('filename')
+        content = request.get('content', '')
+        
+        # Add src for frontend paths
+        if folder == "frontend":
+            file_path = f"/home/appdev/claudebuild/{folder}/src/{filename}"
+        else:
+            file_path = f"/home/appdev/claudebuild/{folder}/{filename}"
+        
+        # Create directory if doesn't exist
+        os.makedirs(os.path.dirname(file_path), exist_ok=True)
+        
+        # Create file
+        with open(file_path, 'w', encoding='utf-8') as f:
+            f.write(content)
+        
+        return {"status": "success", "path": file_path, "filename": filename}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+@router.post("/rename")
+async def rename_file(request: dict):
+    """Rename file or folder"""
+    try:
+        old_path = f"/home/appdev/claudebuild/{request['oldPath']}"
+        new_name = request['newName']
+        new_path = os.path.join(os.path.dirname(old_path), new_name)
+        os.rename(old_path, new_path)
+        return {"status": "success"}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+@router.post("/move")
+async def move_file(request: dict):
+    """Move file to another folder"""
+    try:
+        old_path = f"/home/appdev/claudebuild/{request['path']}"
+        new_folder = f"/home/appdev/claudebuild/{request['newFolder']}"
+        filename = os.path.basename(old_path)
+        new_path = os.path.join(new_folder, filename)
+        os.rename(old_path, new_path)
+        return {"status": "success"}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+@router.post("/delete")
+async def delete_file(request: dict):
+    """Delete file or folder"""
+    import shutil
+    try:
+        path = f"/home/appdev/claudebuild/{request['path']}"
+        if os.path.isdir(path):
+            shutil.rmtree(path)
+        else:
+            os.remove(path)
+        return {"status": "success"}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+@router.post("/create-folder")
+async def create_folder(request: dict):
+    """Create new folder"""
+    try:
+        parent = f"/home/appdev/claudebuild/{request['parentPath']}"
+        folder_name = request['folderName']
+        new_path = os.path.join(parent, folder_name)
+        os.makedirs(new_path, exist_ok=True)
+        return {"status": "success"}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+@router.post("/duplicate")
+async def duplicate_file(request: dict):
+    """Duplicate file"""
+    import shutil
+    try:
+        old_path = f"/home/appdev/claudebuild/{request['path']}"
+        filename = os.path.basename(old_path)
+        name, ext = os.path.splitext(filename)
+        new_path = os.path.join(os.path.dirname(old_path), f"{name}-copy{ext}")
+        shutil.copy2(old_path, new_path)
+        return {"status": "success", "newPath": new_path}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+from fastapi.responses import FileResponse, StreamingResponse
+import zipfile
+import io
+
+@router.get("/download-file")
+async def download_file(path: str):
+    """Download a single file"""
+    try:
+        full_path = f"/home/appdev/claudebuild/{path}"
+        if not os.path.exists(full_path):
+            return {"status": "error", "message": "File not found"}
+        
+        filename = os.path.basename(full_path)
+        return FileResponse(
+            full_path,
+            media_type='application/octet-stream',
+            filename=filename
+        )
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+@router.get("/download-folder")
+async def download_folder(path: str):
+    """Download folder as ZIP"""
+    try:
+        full_path = f"/home/appdev/claudebuild/{path}"
+        if not os.path.exists(full_path):
+            return {"status": "error", "message": "Folder not found"}
+        
+        # Create ZIP in memory
+        zip_buffer = io.BytesIO()
+        with zipfile.ZipFile(zip_buffer, 'w', zipfile.ZIP_DEFLATED) as zip_file:
+            for root, dirs, files in os.walk(full_path):
+                for file in files:
+                    file_path = os.path.join(root, file)
+                    arcname = os.path.relpath(file_path, full_path)
+                    zip_file.write(file_path, arcname)
+        
+        zip_buffer.seek(0)
+        folder_name = os.path.basename(full_path)
+        
+        return StreamingResponse(
+            zip_buffer,
+            media_type='application/zip',
+            headers={
+                'Content-Disposition': f'attachment; filename="{folder_name}.zip"'
+            }
+        )
+    except Exception as e:
+        return {"status": "error", "message": str(e)}
+
+@router.get("/file-info")
+async def get_file_info(path: str):
+    """Get file size and other metadata"""
+    try:
+        full_path = f"/home/appdev/claudebuild/{path}"
+        if os.path.exists(full_path) and os.path.isfile(full_path):
+            size = os.path.getsize(full_path)
+            modified = os.path.getmtime(full_path)
+            return {"status": "success", "size": size, "modified": modified}
+        return {"status": "error", "message": "Not a file"}
+    except Exception as e:
+        return {"status": "error", "message": str(e)}

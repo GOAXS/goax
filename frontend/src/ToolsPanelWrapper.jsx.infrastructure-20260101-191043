@@ -1,0 +1,58 @@
+import { useState } from 'react'
+import { CheckCircle, TrendingUp, History } from 'lucide-react'
+import ToolsPanel from './ToolsPanel'
+import RealInfrastructure from './components/RealInfrastructure'
+
+export default function ToolsPanelWrapper() {
+  const [selectedTool, setSelectedTool] = useState('quality')
+
+  return (
+    <div className="h-full flex flex-col">
+      {/* Tool Selector */}
+      <div className="bg-slate-800 border-b border-slate-700 px-6 py-4">
+        <div className="flex gap-3">
+          <button
+            onClick={() => setSelectedTool('quality')}
+            className={`flex-1 px-4 py-3 rounded-lg flex items-center justify-center gap-2 font-semibold transition-all ${
+              selectedTool === 'quality'
+                ? 'bg-green-600 text-white'
+                : 'bg-slate-700 text-slate-400 hover:bg-slate-600 hover:text-white'
+            }`}
+          >
+            <CheckCircle className="w-5 h-5" />
+            Quality Check
+          </button>
+          
+          <button
+            onClick={() => setSelectedTool('infrastructure')}
+            className={`flex-1 px-4 py-3 rounded-lg flex items-center justify-center gap-2 font-semibold transition-all ${
+              selectedTool === 'architecture'
+                ? 'bg-blue-600 text-white'
+                : 'bg-slate-700 text-slate-400 hover:bg-slate-600 hover:text-white'
+            }`}
+          >
+            <TrendingUp className="w-5 h-5" />
+            Infrastructure
+          </button>
+          
+          <button
+            onClick={() => setSelectedTool('versions')}
+            className={`flex-1 px-4 py-3 rounded-lg flex items-center justify-center gap-2 font-semibold transition-all ${
+              selectedTool === 'versions'
+                ? 'bg-orange-600 text-white'
+                : 'bg-slate-700 text-slate-400 hover:bg-slate-600 hover:text-white'
+            }`}
+          >
+            <History className="w-5 h-5" />
+            Version History
+          </button>
+        </div>
+      </div>
+
+      {/* Tool Content */}
+      <div className="flex-1 overflow-hidden">
+        <ToolsPanel tool={selectedTool} />
+      </div>
+    </div>
+  )
+}

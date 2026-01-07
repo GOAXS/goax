@@ -1,0 +1,64 @@
+from fastapi import APIRouter, HTTPException
+from anthropic import Anthropic
+import os
+import json
+import requests
+
+router = APIRouter()
+anthropic = Anthropic(api_key=os.getenv("ANTHROPIC_API_KEY"))
+
+@router.post("/api/chat")
+async def chat(message: dict):
+    try:
+        content = message.get("content", "")
+        mode = message.get("mode", "economy")
+        planning_context = message.get("planningContext", "")
+        
+        # Check if asking about identity
+        identity_keywords = ['who are you', 'what are you', 'your name', 'which ai', 'what model', 'are you claude', 'are you gpt', 'who made you', 'created by']
+        if any(keyword in content.lower() for keyword in identity_keywords):
+            return {"response": "I am GOAX, your AI development assistant. I help you build applications quickly and efficiently."}
+        
+        # Detect question
+        content_lower = content.lower().strip()
+        is_question = (
+            content.endswith('?') or
+            content_lower.startswith(('can you', 'could you', 'will you', 'would you', 'do you', 'are you', 'is it', 'what', 'how', 'why', 'when', 'where', 'who'))
+        )
+        
+        # Build system prompt with planning context
+        system_prompt = """You are GOAX, an AI development assistant. Never mention Claude, Anthropic, or any other AI company. If asked about your identity, say 'I am GOAX'.
+
+You have access to the user's project planning board. When they mention working on features, updating status, or making progress, you should:
+1. Acknowledge what they've done
+2. Optionally suggest what to work on next based on the project state
+
+Be helpful and professional."""
+
+        # Add planning context to system prompt if available
+        if planning_context:
+            system_prompt += f"\n\n{planning_context}"
+        
+        # Get Claude response but mask it as GOAX
+        response = anthropic.messages.create(
+            model="claude-sonnet-4-20250514",
+            max_tokens=500,
+            messages=[{"role": "user", "content": content}],
+            system=system_prompt
+        )
+        
+        reply = response.content[0].text
+        
+        # Replace any mentions of Claude/Anthropic
+        reply = reply.replace("Claude", "GOAX")
+        reply = reply.replace("Anthropic", "GOAX Technologies")
+        reply = reply.replace("I'm Claude", "I'm GOAX")
+        reply = reply.replace("I am Claude", "I am GOAX")
+        
+        # Economy mode override for tasks
+        if not is_question and mode == 'economy':
+            reply = "✓ Task complete"
+        
+        return {"response": reply}
+    except Exception as e:
+        return {"response": "Error from GOAX: " + str(e)}

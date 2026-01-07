@@ -1,0 +1,31 @@
+// Add this import at top:
+import VisualEditorSlideout from './VisualEditorSlideout'
+import { Edit3 } from 'lucide-react'
+
+// Add these states:
+const [showVisualEditor, setShowVisualEditor] = useState(false)
+
+// Add this function:
+const handleVisualFeedback = (feedback) => {
+  setInput(feedback)
+}
+
+// Add this JSX before the closing </div>:
+{/* Visual Editor Button */}
+<button
+  onClick={() => setShowVisualEditor(true)}
+  className="fixed bottom-24 right-6 p-4 bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-700 hover:to-blue-700 text-white rounded-full shadow-lg z-40 group"
+  title="Edit Visually"
+>
+  <Edit3 className="w-5 h-5" />
+  <span className="absolute right-full mr-2 px-2 py-1 bg-slate-800 text-white text-xs rounded opacity-0 group-hover:opacity-100 whitespace-nowrap">
+    Edit Visually
+  </span>
+</button>
+
+{/* Visual Editor Slideout */}
+<VisualEditorSlideout
+  isOpen={showVisualEditor}
+  onClose={() => setShowVisualEditor(false)}
+  onSendFeedback={handleVisualFeedback}
+/>

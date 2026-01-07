@@ -1,0 +1,132 @@
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+from typing import List, Optional
+import json
+import os
+from datetime import datetime
+
+router = APIRouter(prefix="/api/planning", tags=["planning"])
+
+PLANNING_FILE = "/home/appdev/claudebuild/planning_data.json"
+
+# Models
+class ConversationMessage(BaseModel):
+    timestamp: str
+    role: str  # 'user' or 'assistant'
+    message: str
+
+class Card(BaseModel):
+    id: int
+    title: str
+    icon: str
+    type: str
+    status: str
+    progress: int
+    x: int
+    y: int
+    description: str
+    cost: int
+    provider: Optional[str] = None
+    conversations: List[ConversationMessage] = []
+
+class UpdateCardRequest(BaseModel):
+    card_id: int
+    updates: dict  # Can update any field
+
+class AddCardRequest(BaseModel):
+    card: Card
+
+class AddConversationRequest(BaseModel):
+    card_id: int
+    role: str
+    message: str
+
+# Helper functions
+def load_planning_data():
+    if not os.path.exists(PLANNING_FILE):
+        return {"cards": [], "connections": []}
+    with open(PLANNING_FILE, 'r') as f:
+        return json.load(f)
+
+def save_planning_data(data):
+    with open(PLANNING_FILE, 'w') as f:
+        json.dump(data, f, indent=2)
+
+# Endpoints
+@router.get("/cards")
+async def get_cards():
+    """Get all planning cards with conversation history"""
+    data = load_planning_data()
+    return {"status": "success", "cards": data.get("cards", [])}
+
+@router.post("/add-card")
+async def add_card(request: AddCardRequest):
+    """Add a new planning card"""
+    data = load_planning_data()
+    cards = data.get("cards", [])
+    
+    # Add timestamp to conversations
+    card_dict = request.card.dict()
+    cards.append(card_dict)
+    
+    data["cards"] = cards
+    save_planning_data(data)
+    
+    return {"status": "success", "card": card_dict}
+
+@router.post("/save-cards")
+async def save_cards(request: dict):
+    """Save all planning cards (replaces existing)"""
+    data = load_planning_data()
+    data["cards"] = request.get("cards", [])
+    save_planning_data(data)
+    return {"status": "success"}
+
+@router.post("/update-card")
+async def update_card(request: UpdateCardRequest):
+    """Update an existing card"""
+    data = load_planning_data()
+    cards = data.get("cards", [])
+    
+    # Find and update card
+    for card in cards:
+        if card["id"] == request.card_id:
+            card.update(request.updates)
+            save_planning_data(data)
+            return {"status": "success", "card": card}
+    
+    raise HTTPException(status_code=404, detail="Card not found")
+
+@router.post("/add-conversation")
+async def add_conversation(request: AddConversationRequest):
+    """Add a conversation message to a card"""
+    data = load_planning_data()
+    cards = data.get("cards", [])
+    
+    # Find card and add conversation
+    for card in cards:
+        if card["id"] == request.card_id:
+            if "conversations" not in card:
+                card["conversations"] = []
+            
+            card["conversations"].append({
+                "timestamp": datetime.now().isoformat(),
+                "role": request.role,
+                "message": request.message
+            })
+            
+            save_planning_data(data)
+            return {"status": "success", "card": card}
+    
+    raise HTTPException(status_code=404, detail="Card not found")
+
+@router.delete("/delete-card/{card_id}")
+async def delete_card(card_id: int):
+    """Delete a card"""
+    data = load_planning_data()
+    cards = data.get("cards", [])
+    
+    data["cards"] = [c for c in cards if c["id"] != card_id]
+    save_planning_data(data)
+    
+    return {"status": "success"}
