@@ -1,6 +1,11 @@
 import { useState, useEffect } from 'react'
 import { DollarSign } from 'lucide-react'
 
+const getAuthHeaders = () => {
+  const token = localStorage.getItem('goax_token')
+  return token ? { 'Authorization': 'Bearer ' + token } : {}
+}
+
 export default function CostTracker({ isExpanded, onToggle }) {
   const [costs, setCosts] = useState({
     currentSession: 0,
@@ -12,7 +17,7 @@ export default function CostTracker({ isExpanded, onToggle }) {
   useEffect(() => {
     const fetchCosts = async () => {
       try {
-        const res = await fetch('http://35.212.62.247:8000/api/analytics/costs')
+        const res = await fetch('http://35.212.62.247:8000/api/analytics/costs', { headers: getAuthHeaders() })
         const data = await res.json()
         setCosts({
           currentSession: data.ai_requests || 0,

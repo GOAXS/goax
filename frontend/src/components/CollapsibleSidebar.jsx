@@ -1,6 +1,11 @@
 import { useState } from 'react'
 import ContextManager from './ContextManager'
-import { ChevronLeft, ChevronRight, Folder, MessageSquare, Hammer, Search, Rocket, Zap, User, Shield, Eye, Code, MonitorPlay, ShieldCheck } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Folder, MessageSquare, Hammer, Search, Rocket, Zap, User, Shield, Eye, Code, MonitorPlay, ShieldCheck, Download, ShoppingBag, Cloud,  DollarSign, RefreshCw, Box, GitBranch } from 'lucide-react'
+
+const getAuthHeaders = () => {
+  const token = localStorage.getItem('goax_token')
+  return token ? { 'Authorization': 'Bearer ' + token } : {}
+}
 
 export default function CollapsibleSidebar({
   isExpanded,
@@ -80,6 +85,13 @@ export default function CollapsibleSidebar({
         { id: 'tools-system-architecture', label: 'System Architecture' }
       ]
     },
+    { id: 'import-project', icon: Download, label: 'Import Project', type: 'button' },
+    { id: 'marketplace', icon: ShoppingBag, label: 'Cloud Marketplace', type: 'button' },
+    { id: 'protection', icon: Shield, label: 'Code Protection', type: 'button' },
+    { id: 'migration', icon: RefreshCw, label: 'Migration', type: 'button' },
+    { id: 'cost-monitor', icon: DollarSign, label: 'Cost Monitor', type: 'button' },
+    { id: 'sandbox', icon: Box, label: 'Sandbox', type: 'button' },
+    { id: 'git', icon: GitBranch, label: 'Git', type: 'button' },
     { id: 'deploy', icon: Rocket, label: 'Deploy', type: 'button' }
   ]
 

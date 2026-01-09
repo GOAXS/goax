@@ -10,6 +10,14 @@ import ContextMenu from './ContextMenu'
 import FileActionModal from './FileActionModal'
 
 import CostTracker from './components/CostTracker'
+import CloudProviderSettings from './components/CloudProviderSettings'
+import ImportProject from './components/ImportProject'
+import CodeProtectionFlow from './components/CodeProtectionFlow'
+import CloudMarketplace from './components/CloudMarketplace'
+import ManagedDeploy from './components/ManagedDeploy'
+import MigrationAssistant from './components/MigrationAssistant'
+import CostMonitor from './components/CostMonitor'
+import AICodeAssistant from './components/AICodeAssistant'
 function App() {
   // State management
   const [isAuthenticated, setIsAuthenticated] = useState(false)
@@ -52,6 +60,7 @@ function App() {
     setCurrentUser(null)
   }
 
+
   const handleAuthSuccess = () => {
     const token = localStorage.getItem('goax_token')
     const user = localStorage.getItem('goax_user')
@@ -63,11 +72,19 @@ function App() {
 
   const [expandedFolders, setExpandedFolders] = useState(['frontend', 'backend'])
   const [selectedProject, setSelectedProject] = useState('Loading...')
-  const [viewMode, setViewMode] = useState('chat')
+  const [viewMode, setViewMode] = useState(() => localStorage.getItem('goax_viewMode') || 'chat')
   const [selectedTool, setSelectedTool] = useState('infrastructure')
   const [sidebarExpanded, setSidebarExpanded] = useState(true)
   const [showFilePanel, setShowFilePanel] = useState(false)
   const [showProfile, setShowProfile] = useState(false)
+  const [showCloudSettings, setShowCloudSettings] = useState(false)
+  const [showImportProject, setShowImportProject] = useState(false)
+  const [showCodeProtection, setShowCodeProtection] = useState(false)
+  const [showMarketplace, setShowMarketplace] = useState(false)
+  const [showManagedDeploy, setShowManagedDeploy] = useState(false)
+  const [showMigration, setShowMigration] = useState(false)
+  const [showCostMonitor, setShowCostMonitor] = useState(false)
+  const [showAIAssistant, setShowAIAssistant] = useState(false)
   const [showAuth, setShowAuth] = useState(false)
   const [selectedFile, setSelectedFile] = useState(null)
   const [openFiles, setOpenFiles] = useState([])
@@ -88,8 +105,10 @@ function App() {
   const [isDragging, setIsDragging] = useState(false)
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 })
 
-  // Load data on mount
+  // Load data on mount - only when authenticated
   useEffect(() => {
+    if (!isAuthenticated) return
+    
     fetch('http://35.212.62.247:8000/api/projects/current', { headers: getAuthHeaders() })
       .then(res => res.json())
       .then(data => setSelectedProject(data.name))
@@ -115,7 +134,35 @@ function App() {
     const savedFavorites = localStorage.getItem('favorites')
     if (savedRecent) setRecentFiles(JSON.parse(savedRecent))
     if (savedFavorites) setFavorites(JSON.parse(savedFavorites))
-  }, [])
+  }, [isAuthenticated])
+
+  // Save viewMode to localStorage
+  useEffect(() => {
+    if (viewMode) {
+      localStorage.setItem('goax_viewMode', viewMode)
+    }
+  }, [viewMode])
+
+  // Handle project creation
+  const handleCreateProject = (newProject) => {
+    setProjects(prev => [newProject, ...prev])
+    setSelectedProject(newProject)
+    refreshFileTree()
+  }
+
+  // Refresh file tree
+  const refreshFileTree = () => {
+    const headers = getAuthHeaders()
+    if (!headers.Authorization) return
+    
+    fetch('http://35.212.62.247:8000/api/filesystem/tree', { headers })
+      .then(res => res.json())
+      .then(data => {
+        if (data.tree) setFileTree(data.tree)
+      })
+      .catch(err => console.error('Failed to refresh:', err))
+  }
+
 
   // View change handler
   const handleViewChange = (viewId) => {
@@ -131,6 +178,22 @@ function App() {
       setViewMode('visual-editor')
     } else if (viewId === 'preview') {
       setViewMode('preview')
+    } else if (viewId === 'marketplace') {
+      setViewMode('marketplace')
+    } else if (viewId === 'ai-assistant') {
+      setViewMode('ai-assistant')
+    } else if (viewId === 'migration') {
+      setViewMode('migration')
+    } else if (viewId === 'cost-monitor') {
+      setViewMode('cost-monitor')
+    } else if (viewId === 'protection') {
+      setViewMode('protection')
+    } else if (viewId === 'import-project') {
+      setViewMode('import-project')
+    } else if (viewId === 'sandbox') {
+      setViewMode('sandbox')
+    } else if (viewId === 'git') {
+      setViewMode('git')
     } else if (viewId === 'deploy') {
       setViewMode('deploy')
     } else if (viewId === 'testing') {
@@ -221,11 +284,6 @@ function App() {
     }
   }
 
-  const refreshFileTree = () => {
-    fetch('http://35.212.62.247:8000/api/filesystem/tree', { headers: getAuthHeaders() })
-      .then(res => res.json())
-      .then(data => setFileTree(data.tree || {}))
-  }
 
   // Show loading while checking auth
   if (checkingAuth) {
@@ -272,14 +330,16 @@ function App() {
         onToggleFolder={handleToggleFolder}
         onFileClick={handleFileClick}
         onContextMenu={setContextMenu}
+        onCreateProject={handleCreateProject}
+        onRefresh={refreshFileTree}
       />
 
       <div className="flex-1 flex flex-col relative">
           <div className={`border-b border-slate-800 px-6 py-2 ${viewMode === "preview" ? "hidden" : ""}`}>
           <div>
-          <h2 className="text-lg font-semibold">Kreative Studio</h2>
-          <p className="text-slate-400 text-xs">Natural language → Full-stack app in seconds</p>
-        </div>
+            <h2 className="text-lg font-semibold">Kreative Studio</h2>
+            <p className="text-slate-400 text-xs">Natural language → Full-stack app in seconds</p>
+          </div>
         </div>
 
         <MainContent
@@ -340,6 +400,56 @@ function App() {
       {showProfile && (
         <UserProfile onClose={() => setShowProfile(false)} />
       )}
+
+
+
+      {/* Cloud Marketplace - now in MainContent */}
+
+      {/* Managed Deploy Modal */}
+      {showManagedDeploy && (
+        <ManagedDeploy
+          projectId={selectedProject?.id}
+          projectName={selectedProject?.name}
+          onClose={() => setShowManagedDeploy(false)}
+        />
+      )}
+
+      {/* Migration Assistant Modal */}
+      {showMigration && (
+        <MigrationAssistant
+          projectPath={selectedProject?.path}
+          onClose={() => setShowMigration(false)}
+        />
+      )}
+
+      {/* Cost Monitor Modal */}
+
+
+      {/* AI Code Assistant Modal */}
+      {showAIAssistant && (
+        <AICodeAssistant
+          projectPath={selectedProject?.path}
+          projectName={selectedProject?.name}
+          onClose={() => setShowAIAssistant(false)}
+        />
+      )}
+
+      {/* Import Project Modal */}
+      {showImportProject && (
+        <ImportProject
+          onProjectImported={() => {
+            refreshFileTree()
+            setShowImportProject(false)
+          }}
+          onClose={() => setShowImportProject(false)}
+        />
+      )}
+
+      {/* Cloud Provider Settings Modal */}
+      <CloudProviderSettings 
+        isOpen={showCloudSettings} 
+        onClose={() => setShowCloudSettings(false)} 
+      />
 
       <CostTracker
         isExpanded={costTrackerExpanded}

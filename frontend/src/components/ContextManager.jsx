@@ -1,6 +1,11 @@
 import { useState, useEffect } from 'react'
 import { Briefcase, CheckCircle, AlertCircle, ChevronDown, ChevronUp, X } from 'lucide-react'
 
+const getAuthHeaders = () => {
+  const token = localStorage.getItem('goax_token')
+  return token ? { 'Authorization': 'Bearer ' + token } : {}
+}
+
 export default function ContextManager({ projectId, onContextUpdate }) {
   const [context, setContext] = useState(null)
   const [isExpanded, setIsExpanded] = useState(false)

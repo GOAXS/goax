@@ -1,5 +1,10 @@
 import { useState, useEffect } from 'react'
 
+const getAuthHeaders = () => {
+  const token = localStorage.getItem('goax_token')
+  return token ? { 'Authorization': 'Bearer ' + token } : {}
+}
+
 export default function RealInfrastructure() {
   const [resources, setResources] = useState([])
   const [totalCost, setTotalCost] = useState(0)
@@ -7,7 +12,7 @@ export default function RealInfrastructure() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    fetch('http://35.212.62.247:8000/api/infrastructure/discover')
+    fetch('http://35.212.62.247:8000/api/infrastructure/discover', { headers: getAuthHeaders() })
       .then(res => res.json())
       .then(data => {
         if (data.status === 'success') {

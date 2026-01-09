@@ -15,6 +15,12 @@ from routes.analytics import router as analytics_router
 from routes.gcp_discovery import router as gcp_discovery_router
 from routes.deploy import router as deploy_router
 from routes.projects import router as projects_router
+from routes.cloud_api import router as cloud_router
+from routes.external_servers import router as external_servers_router
+from routes.protection_api import router as protection_router
+from routes.marketplace_api import router as marketplace_router
+from routes.infrastructure_api import router as infrastructure_router
+from routes.ai_features_api import router as ai_features_router
 from routes.containers import router as containers_router
 from routes.proxy import router as proxy_router
 from routes.context import router as context_router
@@ -29,6 +35,8 @@ from routes.preview import router as preview_router
 from routes.admin import router as admin_router
 from routes.testing import router as testing_router
 from routes.guardian_proxy import router as guardian_proxy_router
+from routes.git import router as git_router
+from routes.guardian_api import router as guardian_api_router
 from routes.smart_testing import router as smart_testing_router
 
 # Websockets
@@ -86,6 +94,12 @@ app.include_router(analytics_router)
 app.include_router(gcp_discovery_router)
 app.include_router(deploy_router)
 app.include_router(projects_router)
+app.include_router(cloud_router)
+app.include_router(external_servers_router)
+app.include_router(protection_router)
+app.include_router(marketplace_router)
+app.include_router(infrastructure_router)
+app.include_router(ai_features_router)
 app.include_router(context_router)
 app.include_router(code_analysis_router)
 app.include_router(builder_router)
@@ -96,7 +110,9 @@ app.include_router(translator_router)
 app.include_router(preview_router)
 app.include_router(admin_router)
 app.include_router(testing_router)
+app.include_router(guardian_api_router)
 app.include_router(guardian_proxy_router)
+app.include_router(git_router)
 app.include_router(smart_testing_router)
 
 # Websockets
@@ -112,3 +128,18 @@ app.include_router(architecture_ws_router)
 print("🚀 GOAX Control Plane started")
 print("   Admin (user_id=1): Uses VM directly")
 print("   Regular users: Will be proxied to containers")
+
+# AI Reliability System
+from routes.reliability_api import router as reliability_router
+app.include_router(reliability_router)
+print("✅ AI Reliability API registered")
+
+# Task Memory System (100% Memory)
+from routes.task_memory_api import router as task_memory_router
+app.include_router(task_memory_router)
+print("✅ Task Memory API registered")
+
+# Guardian Proxy
+from routes.guardian_proxy import router as guardian_proxy_router
+from routes.git import router as git_router
+print("✅ Guardian Proxy registered")

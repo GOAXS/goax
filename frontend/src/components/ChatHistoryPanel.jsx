@@ -1,4 +1,9 @@
 import { useState, useEffect } from 'react'
+
+const getAuthHeaders = () => {
+  const token = localStorage.getItem('goax_token')
+  return token ? { 'Authorization': 'Bearer ' + token } : {}
+}
 import { X, Search, Calendar, MessageSquare, ExternalLink } from 'lucide-react'
 
 export default function ChatHistoryPanel({ isOpen, onClose }) {
@@ -20,7 +25,7 @@ export default function ChatHistoryPanel({ isOpen, onClose }) {
 
   const loadStats = async () => {
     try {
-      const res = await fetch('http://35.212.62.247:8000/api/chat-history/stats')
+      const res = await fetch('http://35.212.62.247:8000/api/chat-history/stats', { headers: getAuthHeaders() })
       const data = await res.json()
       setStats(data)
     } catch (err) {
@@ -38,7 +43,7 @@ export default function ChatHistoryPanel({ isOpen, onClose }) {
       
       if (search) params.append('search', search)
 
-      const res = await fetch('http://35.212.62.247:8000/api/chat-history/messages?' + params)
+      const res = await fetch('http://35.212.62.247:8000/api/chat-history/messages?' + params, { headers: getAuthHeaders() })
       const data = await res.json()
       
       setMessages(data.messages)

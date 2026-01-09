@@ -1,6 +1,11 @@
 import { useState, useEffect } from 'react'
 import { Server, Database, Code, Cpu, ChevronRight, ChevronDown, FileCode, Folder, Zap } from 'lucide-react'
 
+const getAuthHeaders = () => {
+  const token = localStorage.getItem('goax_token')
+  return token ? { 'Authorization': `Bearer ${token}` } : {}
+}
+
 export default function ArchitectureView() {
   const [activeTab, setActiveTab] = useState('frontend')
   const [architecture, setArchitecture] = useState(null)
@@ -16,7 +21,8 @@ export default function ArchitectureView() {
     const connectWebSocket = () => {
       // Connecting to WebSocket...
       
-      ws = new WebSocket('ws://35.212.62.247:8000/ws/architecture')
+      const token = localStorage.getItem('goax_token')
+      ws = new WebSocket("ws://35.212.62.247:8000/ws/architecture")
       
       ws.onopen = () => {
         // WebSocket connected

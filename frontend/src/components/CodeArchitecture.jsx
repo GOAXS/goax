@@ -1,6 +1,11 @@
 import { useState, useEffect } from 'react'
 import { FileCode, Loader, RefreshCw, Code, Database, Cloud, Zap, Layers } from 'lucide-react'
 
+const getAuthHeaders = () => {
+  const token = localStorage.getItem('goax_token')
+  return token ? { 'Authorization': 'Bearer ' + token } : {}
+}
+
 export default function CodeArchitecture() {
   const [architecture, setArchitecture] = useState(null)
   const [loading, setLoading] = useState(false)
@@ -10,7 +15,7 @@ export default function CodeArchitecture() {
     setLoading(true)
     setError(null)
     try {
-      const res = await fetch('http://35.212.62.247:8000/api/tools/architecture')
+      const res = await fetch('http://35.212.62.247:8000/api/tools/architecture', { headers: getAuthHeaders() })
       const data = await res.json()
       if (data.status === 'success') {
         setArchitecture(data.architecture)

@@ -1,6 +1,12 @@
 import { useState, useEffect } from 'react'
 import { FileText, Plus, Edit, RefreshCw, Package, X, Search } from 'lucide-react'
 
+const getAuthHeaders = () => {
+  const token = localStorage.getItem('goax_token')
+  return token ? { 'Authorization': 'Bearer ' + token } : {}
+}
+
+
 export default function FileStats({ onFilterChange }) {
   const [stats, setStats] = useState(null)
   const [loading, setLoading] = useState(true)

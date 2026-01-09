@@ -264,3 +264,46 @@ async def performance():
 async def full_guide():
     """Get complete website optimization guide"""
     return {"guide": get_full_website_prompt()}
+
+# ============ GIT INTEGRATION (via Guardian) ============
+import requests
+
+GUARDIAN_URL = "http://localhost:10000"
+
+@router.get("/api/git/status")
+async def git_status_proxy():
+    """Get git status from Guardian"""
+    try:
+        resp = requests.get(f"{GUARDIAN_URL}/api/git/status", timeout=10)
+        return resp.json()
+    except Exception as e:
+        return {"error": str(e)}
+
+@router.post("/api/git/commit")
+async def git_commit_proxy(request: Request):
+    """Commit via Guardian"""
+    try:
+        data = await request.json()
+        resp = requests.post(f"{GUARDIAN_URL}/api/git/commit", json=data, timeout=30)
+        return resp.json()
+    except Exception as e:
+        return {"error": str(e)}
+
+@router.get("/api/git/history")
+async def git_history_proxy(limit: int = 20):
+    """Get git history from Guardian"""
+    try:
+        resp = requests.get(f"{GUARDIAN_URL}/api/git/history", params={"limit": limit}, timeout=10)
+        return resp.json()
+    except Exception as e:
+        return {"error": str(e)}
+
+@router.post("/api/git/rollback")
+async def git_rollback_proxy(request: Request):
+    """Rollback via Guardian"""
+    try:
+        data = await request.json()
+        resp = requests.post(f"{GUARDIAN_URL}/api/git/rollback", json=data, timeout=30)
+        return resp.json()
+    except Exception as e:
+        return {"error": str(e)}

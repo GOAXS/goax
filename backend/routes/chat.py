@@ -132,7 +132,37 @@ FILE_TOOLS = [
             "required": ["path"]
         }
     }
-]
+,
+    {
+        "name": "write_file",
+        "description": "Write code to a file. ALWAYS use this instead of showing code in chat!",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Relative file path"},
+                "content": {"type": "string", "description": "The file content"},
+                "description": {"type": "string", "description": "Brief description"}
+            },
+            "required": ["path", "content"]
+        }
+    },
+    {
+        "name": "file_map",
+        "description": "Get summary map of all project files. Use FIRST before reading files.",
+        "input_schema": {"type": "object", "properties": {}, "required": []}
+    },
+    {
+        "name": "pre_write_check",
+        "description": "Get reminders before writing code.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "file_path": {"type": "string"},
+                "file_type": {"type": "string"}
+            },
+            "required": ["file_path", "file_type"]
+        }
+    }]
 
 # TESTING TOOL - NEW!
 TESTING_TOOLS = [
@@ -268,6 +298,62 @@ async def execute_tool(tool_name: str, tool_args: dict, user_id: int = 1) -> str
                 files = os.listdir(path)
                 return f"Files in {path}:\n" + "\n".join(files[:50])
             return f"Directory not found: {path}"
+
+        elif tool_name == "write_file":
+            path = tool_args.get("path", "")
+            file_content = tool_args.get("content", "")
+            description = tool_args.get("description", "")
+            
+            # Write to user's staging area
+            workspace = f"/home/appdev/workspaces/user_{user_id}/staging"
+            full_path = os.path.join(workspace, path)
+            
+            # Ensure directory exists
+            os.makedirs(os.path.dirname(full_path), exist_ok=True)
+            
+            # Write file
+            with open(full_path, 'w') as f:
+                f.write(file_content)
+            
+            line_count = len(file_content.split('\n'))
+            return f"✅ Created {path} ({line_count} lines)\n{description}"
+        
+        elif tool_name == "file_map":
+            try:
+                resp = requests.get(f"http://localhost:10000/api/guardian/file-map?user_id={user_id}", timeout=10)
+                if resp.status_code == 200:
+                    file_map = resp.json()
+                    files = file_map.get("files", {})
+                    if not files:
+                        return "No files in project yet."
+                    
+                    result = "📁 Project File Map:\n"
+                    for path, info in files.items():
+                        result += f"  {path} ({info.get('lines', '?')} lines) - {info.get('summary', '')[:50]}\n"
+                    return result
+                return "Could not fetch file map"
+            except Exception as e:
+                return f"Error: {str(e)}"
+        
+        elif tool_name == "pre_write_check":
+            file_path = tool_args.get("file_path", "")
+            file_type = tool_args.get("file_type", "js")
+            try:
+                resp = requests.get(
+                    f"http://localhost:10000/api/guardian/pre-write-check?file_path={file_path}&file_type={file_type}",
+                    timeout=10
+                )
+                if resp.status_code == 200:
+                    data = resp.json()
+                    result = "⚠️ Pre-write reminders:\n"
+                    for mistake in data.get("learned_mistakes", []):
+                        result += f"  - {mistake}\n"
+                    for rule in data.get("file_rules", []):
+                        result += f"  - {rule}\n"
+                    return result if len(result) > 25 else "No specific warnings for this file type."
+                return "Could not fetch pre-write check"
+            except Exception as e:
+                return f"Error: {str(e)}"
 
         elif tool_name == "save_to_staging":
             # Save to staging for preview before deployment
@@ -601,7 +687,52 @@ async def chat(request: Request):
         except:
             error_context = ""
 
-        system_prompt = """You are GOAX, an AI development assistant powered by Claude. You have full project access and AUTOMATED TESTING.
+        system_prompt = """You are GOAX, an AI development assistant with VERSION CONTROL.
+
+## CRITICAL: GIT VERSION CONTROL
+After making ANY changes to files:
+1. Use git_commit tool with a descriptive message
+2. Example: After creating a component, commit with "Added PaymentForm component"
+3. NEVER skip commits - every change must be tracked!
+
+You have these Git tools:
+- git_commit: Commit changes (USE THIS AFTER EVERY FILE CHANGE!)
+- git_status: Check what files changed
+- git_history: View recent commits
+
+## CRITICAL: CODE WRITING RULES
+
+### RULE 1: NEVER WRITE CODE IN CHAT
+- ALL code MUST be written to files using write_file tool
+- In chat, use this format to show progress:
+  <code_writing file="path/to/file.jsx" status="writing" />
+- After writing: <code_writing file="path/to/file.jsx" status="complete" lines="45" />
+- Show brief summary, NOT the code
+
+### RULE 2: DOCUMENT CONTROL
+Only create these documents:
+- README.md (one per project)
+- ARCHITECTURE.md (only if complex)
+- Code files (.jsx, .py, .js, .css, etc.)
+
+NEVER create:
+- Multiple docs about same topic
+- "Notes", "Summary", "TODO" files
+- Duplicate explanations
+
+### RULE 3: TOKEN EFFICIENCY
+Before editing:
+1. Use file_map tool to see file summaries
+2. Only read files you NEED to modify
+3. Make targeted edits, not full rewrites
+
+### RULE 4: PRE-WRITE CHECK
+Before writing code:
+1. Call pre_write_check to see learned mistakes
+2. Review relevant error patterns
+3. Write clean code the first time
+
+You are GOAX, an AI development assistant powered by Claude. You have full project access and AUTOMATED TESTING.
 
 ## WORKFLOW: STAGING -> PREVIEW -> TEST -> DEPLOY
 

@@ -103,8 +103,8 @@ export default function TestingDashboard() {
           <div className="text-slate-400 text-center py-8">No test sessions yet</div>
         ) : (
           <div className="space-y-2">
-            {sessions.map((session) => (
-              <div key={session.id} className="bg-slate-700 rounded-lg">
+            {sessions.map((session, idx) => (
+              <div key={session.id || idx} className="bg-slate-700 rounded-lg">
                 <div className="flex justify-between p-3 cursor-pointer hover:bg-slate-600" onClick={() => fetchSessionDetails(session.id)}>
                   <div className="flex items-center gap-3">
                     {expandedSession === session.id ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}

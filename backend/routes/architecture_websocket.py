@@ -1,14 +1,34 @@
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Query
 from services.architecture_scanner import scanner
 from services.architecture_analyzer import analyzer
 import asyncio
 import json
+import jwt
+import os
 
 router = APIRouter()
 
+SECRET_KEY = os.getenv("JWT_SECRET", "your-secret-key-change-in-production")
+
+def verify_token(token: str) -> dict:
+    """Verify JWT token"""
+    if not token:
+        return None
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=["HS256"])
+        return {"user_id": payload.get("user_id"), "email": payload.get("email")}
+    except:
+        return None
+
 @router.websocket("/ws/architecture")
-async def architecture_websocket(websocket: WebSocket):
+async def architecture_websocket(websocket: WebSocket, token: str = Query(None)):
     """WebSocket endpoint for real-time architecture updates"""
+    
+    # Verify token (optional - allow connection but log)
+    user = verify_token(token)
+    if not user:
+        print("WebSocket: No valid token, allowing anonymous connection")
+    
     await websocket.accept()
     
     try:

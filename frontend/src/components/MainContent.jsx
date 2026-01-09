@@ -9,6 +9,13 @@ import VideoStudio from '../VideoStudio'
 import FileEditor from '../FileEditor'
 import VisualPlanningBoard from '../VisualPlanningBoard'
 import PlanningBoardNew from './PlanningBoardNew'
+import CloudMarketplace from './CloudMarketplace'
+import MigrationAssistant from './MigrationAssistant'
+import CostMonitor from './CostMonitor'
+import CodeProtectionFlow from './CodeProtectionFlow'
+import ImportProject from './ImportProject'
+import SandboxPanel from './SandboxPanel'
+import GitPanel from './GitPanel'
 
 export default function MainContent({
   selectedTool,
@@ -28,6 +35,13 @@ export default function MainContent({
       {viewMode === 'admin' && <AdminDashboard />}
       {viewMode === 'testing' && <TestingDashboard />}
       {viewMode === 'deploy' && <DeployPanel />}
+      {viewMode === 'marketplace' && <CloudMarketplace onClose={() => {}} onSelectProvider={() => {}} />}
+      {viewMode === 'migration' && <MigrationAssistant onClose={() => {}} />}
+      {viewMode === 'cost-monitor' && <CostMonitor />}
+      {viewMode === 'protection' && <CodeProtectionFlow onClose={() => {}} />}
+      {viewMode === 'import-project' && <ImportProject onClose={() => {}} />}
+      {viewMode === 'sandbox' && <SandboxPanel />}
+      {viewMode === 'git' && <GitPanel />}
       {viewMode === 'tools' && <ToolsPanel tool={selectedTool} />}
       {viewMode === 'videos' && <VideoStudio />}
       {viewMode === 'planning' && <VisualPlanningBoard />}

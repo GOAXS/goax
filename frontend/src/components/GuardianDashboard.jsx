@@ -16,7 +16,7 @@ export default function GuardianDashboard() {
 
   const fetchDashboard = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/guardian/dashboard`)
+      const res = await fetch(`${API_URL}/api/guardian-proxy/dashboard`)
       setDashboard(await res.json())
     } catch (err) {
       console.error('Dashboard error:', err)
@@ -25,7 +25,7 @@ export default function GuardianDashboard() {
 
   const fetchBrowserTests = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/guardian/browser-tests`)
+      const res = await fetch(`${API_URL}/api/guardian-proxy/browser-tests`)
       setBrowserTests(await res.json())
     } catch (err) {
       console.error('Browser test error:', err)
@@ -34,7 +34,7 @@ export default function GuardianDashboard() {
 
   const fetchLearnedMistakes = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/guardian/learned-mistakes`)
+      const res = await fetch(`${API_URL}/api/guardian-proxy/learned-mistakes`)
       setLearnedMistakes(await res.json())
     } catch (err) {
       console.error('Learned mistakes error:', err)
@@ -43,7 +43,7 @@ export default function GuardianDashboard() {
 
   const fetchDeploymentErrors = async () => {
     try {
-      const res = await fetch('http://35.212.62.247:8001/api/test/known-errors')
+      const res = await fetch('http://35.212.62.247:8000/api/guardian-proxy/test/known-errors')
       setDeploymentErrors(await res.json())
     } catch (err) {
       console.error('Deployment errors error:', err)
@@ -52,7 +52,7 @@ export default function GuardianDashboard() {
 
   const runPreDeployTest = async () => {
     try {
-      const res = await fetch('http://35.212.62.247:8001/api/test/pre-deploy', {
+      const res = await fetch('http://35.212.62.247:8000/api/guardian-proxy/test/pre-deploy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ project_path: '/home/appdev/claudebuild' })
@@ -65,7 +65,7 @@ export default function GuardianDashboard() {
 
   const fetchFileWatcher = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/guardian/file-changes`)
+      const res = await fetch(`${API_URL}/api/guardian-proxy/file-changes`)
       setFileWatcher(await res.json())
     } catch (err) {
       console.error('File watcher error:', err)
@@ -74,7 +74,7 @@ export default function GuardianDashboard() {
 
   const fetchDisconnected = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/guardian/disconnected-features`)
+      const res = await fetch(`${API_URL}/api/guardian-proxy/disconnected-features`)
       setDisconnected(await res.json())
     } catch (err) {
       console.error('Disconnected features error:', err)
@@ -83,7 +83,7 @@ export default function GuardianDashboard() {
 
   const createSnapshot = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/guardian/snapshot`, {
+      const res = await fetch(`${API_URL}/api/guardian-proxy/snapshot`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: 'manual-' + Date.now(), description: 'Manual snapshot from dashboard' })
@@ -99,7 +99,7 @@ export default function GuardianDashboard() {
   const runBrowserTests = async () => {
     setTestRunning(true)
     try {
-      const res = await fetch(`${API_URL}/api/guardian/browser-tests`)
+      const res = await fetch(`${API_URL}/api/guardian-proxy/browser-tests`)
       setBrowserTests(await res.json())
     } catch (err) {
       console.error('Test error:', err)
@@ -379,7 +379,7 @@ export default function GuardianDashboard() {
               <div key={i} className="flex items-center justify-between text-sm bg-slate-700 rounded p-2">
                 <span className="text-white truncate">{s.name}</span>
                 <span className={s.health_status === 'healthy' ? 'text-green-400' : 'text-yellow-400'}>
-                  {s.files} files
+                  {s.file_count || 0} files
                 </span>
               </div>
             ))}
